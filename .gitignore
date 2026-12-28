@@ -1,0 +1,10 @@
+/out/
+/dist/
+/install/
+/result/
+/.venv/
+/.ruff_cache/
+__pycache__/
+*.img
+*.key
+*.zip

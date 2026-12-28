@@ -1,0 +1,4 @@
+[submodule "common"]
+    path = common
+    url = https://github.com/aosp-mirror/kernel_common.git
+    shallow = true
