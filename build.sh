@@ -23,8 +23,10 @@ pin=$(git rev-parse HEAD:common)
 if [[ -e common/.git ]] && [[ $(git -C common rev-parse HEAD) == "$pin" ]]; then
     git -C common archive "$pin" | tar -x -C "$src"
 else
-    curl --retry 4 -fsSL "https://codeload.github.com/aosp-mirror/kernel_common/tar.gz/$pin" |
-        tar -xz -C "$src" --strip-components=1
+    url=$(git config -f .gitmodules submodule.common.url)
+    git init -q "$work/upstream"
+    git -C "$work/upstream" fetch --no-tags --depth=1 "$url" "$pin"
+    git -C "$work/upstream" archive "$pin" | tar -x -C "$src"
 fi
 
 # Use ACK's arm64 GKI defaults and Kbuild targets.
@@ -87,7 +89,7 @@ cp "$obj"/arch/arm64/boot/Image "$obj"/{System.map,Module.symvers,modules.builti
 mv "$dist"/.config "$dist"/kernel.config
 cp "$obj"/include/config/kernel.release "$dist"/
 cat "$dist"/kernel.release
-test "$(cat "$dist"/kernel.release)" = "6.1.78-android14-11"
+test "$(cat "$dist"/kernel.release)" = "6.1.162-android14-11"
 git rev-parse HEAD > "$dist/source-commit"
 git rev-parse HEAD^{tree} > "$dist/source-tree"
 echo "$pin" > "$dist/ack-commit"

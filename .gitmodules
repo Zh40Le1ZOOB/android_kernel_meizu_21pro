@@ -1,4 +1,4 @@
 [submodule "common"]
     path = common
-    url = https://github.com/aosp-mirror/kernel_common.git
+    url = https://android.googlesource.com/kernel/common
     shallow = true

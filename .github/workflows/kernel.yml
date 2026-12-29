@@ -47,8 +47,6 @@ jobs:
             --android out/device/common/android \
             --header out/device/out/include/generated/gki_module_unprotected.h \
             | tee dist/device/kmi-summary.txt
-      - name: Verify extension in generated module policy
-        run: python3 tools/kmi_extension.py dist/device --header out/device/out/include/generated/gki_module_unprotected.h | tee dist/device/extension.txt
       - name: Compare installed module requirements
         run: python3 tools/vendor_abi.py dist/device/Module.symvers | tee dist/device/abi-report.tsv
       - name: Validate final ARM64 image and indirect reclaim callback

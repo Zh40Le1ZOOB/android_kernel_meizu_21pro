@@ -48,7 +48,7 @@
   * Wake up the error handler if necessary. Avoid as follows that the error
 --- a/include/scsi/scsi_device.h
 +++ b/include/scsi/scsi_device.h
-@@ -479,6 +479,10 @@
+@@ -475,6 +475,10 @@
  		     blk_opf_t opf, void *buffer, unsigned int bufflen,
  		     int timeout, int retries,
  		     const struct scsi_exec_args *args);
@@ -57,5 +57,5 @@
 +		     int timeout, int retries,
 +		     const struct scsi_exec_args *args, unsigned int cmdlen);
  
- extern void sdev_disable_disk_events(struct scsi_device *sdev);
- extern void sdev_enable_disk_events(struct scsi_device *sdev);
+ /* Make sure any sense buffer is the correct size. */
+ #define scsi_execute(_sdev, _cmd, _data_dir, _buffer, _bufflen, _sense,	\

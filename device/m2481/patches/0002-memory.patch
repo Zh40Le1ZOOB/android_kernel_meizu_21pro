@@ -1,9 +1,9 @@
 --- a/drivers/android/vendor_hooks.c
 +++ b/drivers/android/vendor_hooks.c
-@@ -449,3 +449,12 @@
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_folio_trylock_clear);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_folio_trylock_set);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_handle_trylock_failed_folio);
+@@ -508,3 +508,12 @@
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_fas_gpu_qos_update_tracer);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_nr_pcp_alloc);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_pcp_alloc_factor_adjust);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_extfrag_for_order);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_tune_watermark_ratio);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_watermark_scale_factor);
@@ -45,10 +45,10 @@
  	/* see the comment on MIN_NR_GENS about PG_active */
 --- a/include/trace/hooks/mm.h
 +++ b/include/trace/hooks/mm.h
-@@ -260,6 +260,42 @@
- 	TP_PROTO(struct file *file, pgoff_t first_pgoff,
- 		pgoff_t last_pgoff, vm_fault_t ret),
- 	TP_ARGS(file, first_pgoff, last_pgoff, ret));
+@@ -350,6 +350,42 @@
+ 		struct per_cpu_pages *pcp, struct page *page, int migratetype,
+ 		unsigned int order),
+ 	TP_ARGS(zone, pad, pcp, page, migratetype, order));
 +
 +struct lru_gen_folio;
 +struct lruvec;
@@ -90,7 +90,7 @@
  /* This part must be outside protection */
 --- a/mm/memcontrol.c
 +++ b/mm/memcontrol.c
-@@ -5184,6 +5184,12 @@
+@@ -5226,6 +5226,12 @@
  	mem_cgroup_id_put_many(memcg, 1);
  }
  
@@ -105,7 +105,7 @@
   * @id: the memcg id to look up
 --- a/mm/page_alloc.c
 +++ b/mm/page_alloc.c
-@@ -5175,6 +5175,7 @@
+@@ -5345,6 +5345,7 @@
  	unsigned int zonelist_iter_cookie;
  	int reserve_flags;
  	unsigned long alloc_start = jiffies;
@@ -113,15 +113,15 @@
  	bool should_alloc_retry = false;
  	/*
  	 * We also sanity check to catch abuse of atomic reserves being used by
-@@ -5197,6 +5198,7 @@
+@@ -5368,6 +5369,7 @@
  	 * alloc_flags precisely. So we do that now.
  	 */
- 	alloc_flags = gfp_to_alloc_flags(gfp_mask);
+ 	alloc_flags = gfp_to_alloc_flags(gfp_mask, order);
 +	trace_android_vh_mm_vip_alloc_harder(gfp_mask, &alloc_flags, &vip);
  
  	/*
  	 * We need to recalculate the starting point for the zonelist iterator
-@@ -5457,6 +5459,8 @@
+@@ -5638,6 +5640,8 @@
  			"page allocation failure: order:%u", order);
  got_pg:
  	trace_android_vh_alloc_pages_slowpath(gfp_mask, order, alloc_start);
@@ -130,7 +130,7 @@
  	return page;
  }
  
-@@ -8897,6 +8901,10 @@
+@@ -9090,6 +9094,10 @@
  	struct zone *zone;
  	unsigned long flags;
  
@@ -141,7 +141,7 @@
  	/* Calculate total number of !ZONE_HIGHMEM pages */
  	for_each_zone(zone) {
  		if (!is_highmem(zone))
-@@ -8904,7 +8912,8 @@
+@@ -9097,7 +9105,8 @@
  	}
  
  	for_each_zone(zone) {
@@ -151,7 +151,7 @@
  
  		spin_lock_irqsave(&zone->lock, flags);
  		tmp = (u64)pages_min * zone_managed_pages(zone);
-@@ -8939,11 +8948,22 @@
+@@ -9132,11 +9141,22 @@
  		 */
  		tmp = max_t(u64, tmp >> 2,
  			    mult_frac(zone_managed_pages(zone),
@@ -175,8 +175,8 @@
 +		zone->_watermark[WMARK_LOW] = min_wmark_pages(zone) + low_delta;
 +		zone->_watermark[WMARK_HIGH] = low_wmark_pages(zone) + high_delta;
  		zone->_watermark[WMARK_PROMO] = high_wmark_pages(zone) + tmp;
+ 		trace_mm_setup_per_zone_wmarks(zone);
  
- 		spin_unlock_irqrestore(&zone->lock, flags);
 --- a/mm/util.c
 +++ b/mm/util.c
 @@ -587,7 +587,9 @@
@@ -192,20 +192,7 @@
  
 --- a/mm/vmscan.c
 +++ b/mm/vmscan.c
-@@ -1046,6 +1046,12 @@
- 	cond_resched();
- 	return freed;
- }
-+/*
-+ * M2481 resolves this local function by name for an indirect call from
-+ * its slab reclaim worker. Keep its address visible to the compiler so
-+ * Clang emits the KCFI type information even without a C pointer user.
-+ */
-+__ADDRESSABLE(shrink_slab);
- 
- static void drop_slab_node(int nid)
- {
-@@ -3083,6 +3089,13 @@
+@@ -3130,6 +3130,13 @@
  	denominator = ap + fp;
  out:
  	trace_android_vh_tune_scan_type(&scan_balance);
@@ -219,7 +206,7 @@
  	for_each_evictable_lru(lru) {
  		int file = is_file_lru(lru);
  		unsigned long lruvec_size;
-@@ -3259,7 +3272,8 @@
+@@ -3307,7 +3314,8 @@
  	return pgdat ? &pgdat->__lruvec : NULL;
  }
  
@@ -229,7 +216,7 @@
  {
  	int swappiness;
  	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
-@@ -3273,9 +3287,16 @@
+@@ -3321,9 +3329,16 @@
  		return 0;
  
  	swappiness = mem_cgroup_swappiness(memcg);
@@ -246,7 +233,7 @@
  }
  
  static int get_nr_gens(struct lruvec *lruvec, int type)
-@@ -4871,6 +4892,7 @@
+@@ -4919,6 +4934,7 @@
  		       int tier_idx)
  {
  	bool success;
@@ -254,7 +241,7 @@
  	int gen = folio_lru_gen(folio);
  	int type = folio_is_file_lru(folio);
  	int zone = folio_zonenum(folio);
-@@ -4937,6 +4959,14 @@
+@@ -4985,6 +5001,14 @@
  	    (type == LRU_GEN_FILE && folio_test_dirty(folio))) {
  		gen = folio_inc_gen(lruvec, folio, true);
  		list_move(&folio->lru, &lrugen->folios[gen][type][zone]);
@@ -269,7 +256,7 @@
  		return true;
  	}
  
-@@ -5376,7 +5406,25 @@
+@@ -5425,7 +5449,25 @@
  {
  	long nr_to_scan;
  	unsigned long scanned = 0;
@@ -296,7 +283,7 @@
  
  	/* clean file folios are more likely to exist */
  	if (swappiness && !(sc->gfp_mask & __GFP_IO))
-@@ -5415,6 +5463,12 @@
+@@ -5464,6 +5506,12 @@
  	int seg = lru_gen_memcg_seg(lruvec);
  	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
  	struct pglist_data *pgdat = lruvec_pgdat(lruvec);
@@ -309,7 +296,7 @@
  
  	/* see the comment on MEMCG_NR_GENS */
  	if (!lruvec_is_sizable(lruvec, sc))
-@@ -8245,3 +8299,11 @@
+@@ -8323,3 +8371,11 @@
  	}
  }
  EXPORT_SYMBOL_GPL(check_move_unevictable_folios);

@@ -15,7 +15,7 @@ prepare_m2481() (
         fi
     done
 
-    # Upstream fixes for the pinned 6.1.78 tree. Verify before applying.
+    # Upstream fixes for the pinned 6.1.162 tree. Verify before applying.
     backport() {
         local repo=$1 rev=$2 digest=$3 file="$cache/$2.patch"
         if [[ ! -f "$file" ]]; then
@@ -35,7 +35,7 @@ prepare_m2481() (
     done
 
     # Extend the module allowlist without changing upstream KMI references.
-    cut -f1 "$abi/stock.tsv" "$abi/android14-6.1-2026-03.tsv" > "$src/android/abi_gki_aarch64_meizu"
+    cut -f1 "$abi/stock.tsv" > "$src/android/abi_gki_aarch64_m2481"
     { echo; cat "$abi/protected.txt"; } >> "$src/android/abi_gki_protected_exports_aarch64"
     cp "$abi/stock.pem" "$src/certs/m2481.pem"
     cert=$(openssl x509 -in "$abi/stock.pem" -outform DER | sha256sum | cut -d' ' -f1)
