@@ -7,7 +7,7 @@ import csv
 import hashlib
 from pathlib import Path
 
-ACK_SHA256 = "48ddd3a59d0913d41254a341dfc807c62cc56eaf286d40f9fa49eea5e5c763c7"
+ACK_SHA256 = "72fa3eabacf03c0a7757d28f0ac99fa51f02ff8248dc98c2107f6ab424cca533"
 
 
 def load_abi(abi):
@@ -35,7 +35,7 @@ def build_abi(abi, dist):
     with (dist / "kmi.tsv").open(newline="") as stream:
         rows = csv.DictReader(stream, delimiter="\t")
         ack = {r["name"]: r["ack_crc"] for r in rows if r["listed"] == "1"}
-    # Pin the sorted name/version pairs from the unmodified ACK STG for offline packaging.
+    # Pin the sorted name/version pairs from the unmodified ACK symbol lists for offline packaging.
     reference = "".join(f"{k} {ack[k]}\n" for k in sorted(ack))
     if hashlib.sha256(reference.encode()).hexdigest() != ACK_SHA256:
         raise ValueError("wrong arm64 ACK reference")

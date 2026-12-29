@@ -113,5 +113,5 @@ if __name__ == "__main__":
     if args.header:
         validate_header(listed, args.header)
     counts = audit(args.dist, listed, crcs)
-    if counts["list", "match"] != len(listed):
+    if counts["list", "match"] != len(listed) or counts["stg", "match"] != len(crcs):
         raise SystemExit("reference GKI ABI mismatch")
