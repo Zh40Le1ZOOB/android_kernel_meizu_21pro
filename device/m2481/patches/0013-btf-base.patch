@@ -1,0 +1,24 @@
+--- a/kernel/module/main.c
++++ b/kernel/module/main.c
+@@ -2084,6 +2084,21 @@
+ #endif
+ #ifdef CONFIG_DEBUG_INFO_BTF_MODULES
+ 	mod->btf_data = any_section_objs(info, ".BTF", 1, &mod->btf_data_size);
++	if (IS_ENABLED(CONFIG_MODULE_ALLOW_BTF_MISMATCH) && mod->btf_data) {
++		const char *magic = get_modinfo(info, "vermagic");
++
++		/*
++		 * MODVERSIONS permits another release to provide the code.
++		 * Split BTF uses base type IDs and offsets outside the KMI.
++		 * A stale ID can resolve to an unrelated but valid type.
++		 */
++		if (!magic || strcmp(magic, vermagic)) {
++			pr_warn_once("Skipping optional split BTF from a different kernel build (%s)\n",
++				     mod->name);
++			mod->btf_data = NULL;
++			mod->btf_data_size = 0;
++		}
++	}
+ #endif
+ #ifdef CONFIG_JUMP_LABEL
+ 	mod->jump_entries = section_objs(info, "__jump_table",
