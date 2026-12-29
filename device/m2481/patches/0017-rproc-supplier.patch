@@ -1,0 +1,19 @@
+--- a/drivers/of/property.c
++++ b/drivers/of/property.c
+@@ -1272,6 +1272,7 @@
+ DEFINE_SIMPLE_PROP(leds, "leds", NULL)
+ DEFINE_SIMPLE_PROP(backlight, "backlight", NULL)
+ DEFINE_SIMPLE_PROP(panel, "panel", NULL)
++DEFINE_SIMPLE_PROP(qcom_rproc, "qcom,rproc_phandle", NULL)
+ DEFINE_SIMPLE_PROP(post_init_providers, "post-init-providers", NULL)
+ DEFINE_SUFFIX_PROP(regulators, "-supply", NULL)
+ DEFINE_SUFFIX_PROP(gpio, "-gpio", "#gpio-cells")
+@@ -1368,6 +1369,8 @@
+ 	{ .parse_prop = parse_pinctrl7, },
+ 	{ .parse_prop = parse_pinctrl8, },
+ 	{ .parse_prop = parse_remote_endpoint, .node_not_dev = true, },
++	/* The subsystem child describes a dependency of its parent monitor. */
++	{ .parse_prop = parse_qcom_rproc, .node_not_dev = true, },
+ 	{ .parse_prop = parse_pwms, },
+ 	{ .parse_prop = parse_resets, },
+ 	{ .parse_prop = parse_leds, },
