@@ -307,21 +307,28 @@
  	for_each_evictable_lru(lru) {
  		int file = is_file_lru(lru);
  		unsigned long lruvec_size;
-@@ -5032,6 +5046,15 @@
- 		type = get_type_to_scan(lruvec, swappiness, &tier);
- 
- 	for (i = !swappiness; i < ANON_AND_FILE; i++) {
-+		bool skip = false;
+@@ -4792,6 +4806,7 @@
+ static bool sort_folio(struct lruvec *lruvec, struct folio *folio, int tier_idx)
+ {
+ 	bool success;
++	bool protect = false;
+ 	int gen = folio_lru_gen(folio);
+ 	int type = folio_is_file_lru(folio);
+ 	int zone = folio_zonenum(folio);
+@@ -4844,6 +4859,14 @@
+ 	    (type == LRU_GEN_FILE && folio_test_dirty(folio))) {
+ 		gen = folio_inc_gen(lruvec, folio, true);
+ 		list_move(&folio->lru, &lrugen->folios[gen][type][zone]);
++		return true;
++	}
 +
-+		trace_android_vh_memcg_filepages_protect(lruvec, type, &skip);
-+		if (skip) {
-+			scanned = 0;
-+			type = !type;
-+			tier = -1;
-+			continue;
-+		}
- 		if (tier < 0)
- 			tier = get_tier_idx(lruvec, type);
++	/* Protect the folio without pinning the oldest generation. */
++	trace_android_vh_memcg_filepages_protect(lruvec, type, &protect);
++	if (protect) {
++		gen = folio_inc_gen(lruvec, folio, false);
++		list_move_tail(&folio->lru, &lrugen->folios[gen][type][zone]);
+ 		return true;
+ 	}
  
 @@ -5242,6 +5265,25 @@
  	unsigned long scanned = 0;
