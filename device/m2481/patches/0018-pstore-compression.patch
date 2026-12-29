@@ -1,0 +1,13 @@
+--- a/fs/pstore/platform.c
++++ b/fs/pstore/platform.c
+@@ -292,8 +292,8 @@
+ 	if (!IS_ENABLED(CONFIG_PSTORE_COMPRESS) || !zbackend)
+ 		return;
+ 
+-	/* Skip if no pstore backend yet or compression init already done. */
+-	if (!psinfo || tfm)
++	/* Only dmesg backends provide a record buffer for compression. */
++	if (!psinfo || !(psinfo->flags & PSTORE_FLAGS_DMESG) || tfm)
+ 		return;
+ 
+ 	if (!crypto_has_comp(zbackend->name, 0, 0)) {
