@@ -1,43 +1,18 @@
 --- a/drivers/android/vendor_hooks.c
 +++ b/drivers/android/vendor_hooks.c
-@@ -313,3 +313,19 @@
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_free_one_page_bypass);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_regmap_update);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_enable_thermal_genl_check);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_adjust_alloc_flags);
+@@ -449,3 +449,12 @@
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_folio_trylock_clear);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_folio_trylock_set);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_handle_trylock_failed_folio);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_extfrag_for_order);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_tune_watermark_ratio);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_watermark_scale_factor);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_mm_vip_alloc_harder);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_mm_vip_kvmalloc);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_mm_vip_alloc_harder_stat);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_ra_tuning_max_page);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_tune_mmap_readaround);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_adjust_kvmalloc_flags);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_tune_scan_type);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_tune_swappiness);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_smartzram_tune_swappiness);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_memcg_filepages_protect);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_vmscan_kswapd_done);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_memcg_protect_lru_gen_add_folio);
---- a/drivers/iommu/dma-iommu.c
-+++ b/drivers/iommu/dma-iommu.c
-@@ -29,6 +29,7 @@
- #include <linux/swiotlb.h>
- #include <linux/vmalloc.h>
- #include <trace/hooks/iommu.h>
-+#include <trace/hooks/mm.h>
- 
- #include "dma-iommu.h"
- 
-@@ -776,6 +777,7 @@
- 			order_size = 1U << order;
- 			if (order_mask > order_size)
- 				alloc_flags |= __GFP_NORETRY;
-+			trace_android_vh_adjust_alloc_flags(order, &alloc_flags);
- 			page = alloc_pages_node(nid, alloc_flags, order);
- 			if (!page)
- 				continue;
 --- a/include/linux/memcontrol.h
 +++ b/include/linux/memcontrol.h
 @@ -23,6 +23,7 @@
@@ -60,9 +35,9 @@
  static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio, bool reclaiming)
  {
  	unsigned long seq;
-@@ -248,6 +251,7 @@
+@@ -253,6 +256,7 @@
  	else
- 		seq = lrugen->min_seq[type];
+ 		seq = lrugen->min_seq[type] + 1;
  
 +	mz_adjust_lru_seq(type, lrugen, lruvec, &seq);
  	gen = lru_gen_from_seq(seq);
@@ -70,17 +45,14 @@
  	/* see the comment on MIN_NR_GENS about PG_active */
 --- a/include/trace/hooks/mm.h
 +++ b/include/trace/hooks/mm.h
-@@ -130,6 +130,58 @@
- 		int fpi_flags, bool *bypass),
- 	TP_ARGS(page, zone, order, migratetype, fpi_flags, bypass));
- 
+@@ -260,6 +260,42 @@
+ 	TP_PROTO(struct file *file, pgoff_t first_pgoff,
+ 		pgoff_t last_pgoff, vm_fault_t ret),
+ 	TP_ARGS(file, first_pgoff, last_pgoff, ret));
++
 +struct lru_gen_folio;
 +struct lruvec;
-+struct readahead_control;
 +struct zone;
-+DECLARE_HOOK(android_vh_adjust_alloc_flags,
-+	TP_PROTO(unsigned int order, gfp_t *alloc_flags),
-+	TP_ARGS(order, alloc_flags));
 +DECLARE_HOOK(android_vh_extfrag_for_order,
 +	TP_PROTO(void *info, struct zone *zone, unsigned int order),
 +	TP_ARGS(info, zone, order));
@@ -99,59 +71,26 @@
 +DECLARE_HOOK(android_vh_mm_vip_alloc_harder_stat,
 +	TP_PROTO(unsigned int alloc_flags, unsigned long alloc_start, unsigned int order),
 +	TP_ARGS(alloc_flags, alloc_start, order));
-+DECLARE_HOOK(android_vh_ra_tuning_max_page,
-+	TP_PROTO(struct readahead_control *ractl, unsigned long *max_page),
-+	TP_ARGS(ractl, max_page));
-+DECLARE_HOOK(android_vh_tune_mmap_readaround,
-+	TP_PROTO(unsigned int ra_pages, pgoff_t pgoff, pgoff_t *start, unsigned int *size, unsigned int *async_size),
-+	TP_ARGS(ra_pages, pgoff, start, size, async_size));
-+DECLARE_HOOK(android_vh_adjust_kvmalloc_flags,
-+	TP_PROTO(unsigned int order, gfp_t *alloc_flags),
-+	TP_ARGS(order, alloc_flags));
-+DECLARE_HOOK(android_vh_tune_scan_type,
++/* SmartSwap uses a byte, while the ACK hook takes enum scan_balance *. */
++DECLARE_HOOK(m2481_tune_scan_type,
 +	TP_PROTO(char *scan_type),
 +	TP_ARGS(scan_type));
-+DECLARE_HOOK(android_vh_tune_swappiness,
-+	TP_PROTO(int *swappiness),
-+	TP_ARGS(swappiness));
 +DECLARE_HOOK(android_vh_smartzram_tune_swappiness,
 +	TP_PROTO(int *swappiness),
 +	TP_ARGS(swappiness));
 +DECLARE_HOOK(android_vh_memcg_filepages_protect,
 +	TP_PROTO(struct lruvec *lruvec, int type, bool *skip),
 +	TP_ARGS(lruvec, type, skip));
-+DECLARE_HOOK(android_vh_vmscan_kswapd_done,
-+	TP_PROTO(int node_id, unsigned int highest_zoneidx, unsigned int alloc_order, unsigned int reclaim_order),
-+	TP_ARGS(node_id, highest_zoneidx, alloc_order, reclaim_order));
 +DECLARE_HOOK(android_vh_memcg_protect_lru_gen_add_folio,
 +	TP_PROTO(int type, struct lru_gen_folio *lrugen, struct lruvec *lruvec, unsigned long *seq),
 +	TP_ARGS(type, lrugen, lruvec, seq));
++
  #endif /* _TRACE_HOOK_MM_H */
  
  /* This part must be outside protection */
---- a/mm/filemap.c
-+++ b/mm/filemap.c
-@@ -49,6 +49,8 @@
- 
- #define CREATE_TRACE_POINTS
- #include <trace/events/filemap.h>
-+#undef CREATE_TRACE_POINTS
-+#include <trace/hooks/mm.h>
- 
- /*
-  * FIXME: remove all knowledge of the buffer layer from the core VM
-@@ -3051,6 +3053,8 @@
- 	ra->start = max_t(long, 0, vmf->pgoff - ra->ra_pages / 2);
- 	ra->size = ra->ra_pages;
- 	ra->async_size = ra->ra_pages / 4;
-+	trace_android_vh_tune_mmap_readaround(ra->ra_pages, vmf->pgoff, &ra->start,
-+					      &ra->size, &ra->async_size);
- 	ractl._index = ra->start;
- 	page_cache_ra_order(&ractl, ra, 0);
- 	return fpin;
 --- a/mm/memcontrol.c
 +++ b/mm/memcontrol.c
-@@ -5176,6 +5176,13 @@
+@@ -5184,6 +5184,12 @@
  	mem_cgroup_id_put_many(memcg, 1);
  }
  
@@ -160,23 +99,21 @@
 +	mem_cgroup_id_put(memcg);
 +}
 +EXPORT_SYMBOL_GPL(mem_cgroup_id_put2);
-+EXPORT_SYMBOL_GPL(__mod_lruvec_state);
 +
  /**
   * mem_cgroup_from_id - look up a memcg from a memcg id
   * @id: the memcg id to look up
 --- a/mm/page_alloc.c
 +++ b/mm/page_alloc.c
-@@ -5130,6 +5130,8 @@
+@@ -5175,6 +5175,7 @@
  	unsigned int zonelist_iter_cookie;
  	int reserve_flags;
  	unsigned long alloc_start = jiffies;
 +	int vip = 0;
-+
+ 	bool should_alloc_retry = false;
  	/*
  	 * We also sanity check to catch abuse of atomic reserves being used by
- 	 * callers that are not in atomic context.
-@@ -5151,6 +5153,7 @@
+@@ -5197,6 +5198,7 @@
  	 * alloc_flags precisely. So we do that now.
  	 */
  	alloc_flags = gfp_to_alloc_flags(gfp_mask);
@@ -184,7 +121,7 @@
  
  	/*
  	 * We need to recalculate the starting point for the zonelist iterator
-@@ -5406,6 +5409,8 @@
+@@ -5457,6 +5459,8 @@
  			"page allocation failure: order:%u", order);
  got_pg:
  	trace_android_vh_alloc_pages_slowpath(gfp_mask, order, alloc_start);
@@ -193,7 +130,7 @@
  	return page;
  }
  
-@@ -8850,6 +8855,10 @@
+@@ -8897,6 +8901,10 @@
  	struct zone *zone;
  	unsigned long flags;
  
@@ -204,7 +141,7 @@
  	/* Calculate total number of !ZONE_HIGHMEM pages */
  	for_each_zone(zone) {
  		if (!is_highmem(zone))
-@@ -8857,7 +8866,8 @@
+@@ -8904,7 +8912,8 @@
  	}
  
  	for_each_zone(zone) {
@@ -214,7 +151,7 @@
  
  		spin_lock_irqsave(&zone->lock, flags);
  		tmp = (u64)pages_min * zone_managed_pages(zone);
-@@ -8892,11 +8902,22 @@
+@@ -8939,11 +8948,22 @@
  		 */
  		tmp = max_t(u64, tmp >> 2,
  			    mult_frac(zone_managed_pages(zone),
@@ -240,47 +177,22 @@
  		zone->_watermark[WMARK_PROMO] = high_wmark_pages(zone) + tmp;
  
  		spin_unlock_irqrestore(&zone->lock, flags);
---- a/mm/readahead.c
-+++ b/mm/readahead.c
-@@ -590,6 +590,7 @@
- 	 */
- 	if (req_size > max_pages && bdi->io_pages > max_pages)
- 		max_pages = min(req_size, bdi->io_pages);
-+	trace_android_vh_ra_tuning_max_page(ractl, &max_pages);
- 
- 	/*
- 	 * start of file
 --- a/mm/util.c
 +++ b/mm/util.c
-@@ -31,6 +31,7 @@
- 
- #ifndef __GENSYMS__
- #include <trace/hooks/syscall_check.h>
-+#include <trace/hooks/mm.h>
- #endif
- 
- /**
-@@ -583,6 +584,9 @@
+@@ -587,7 +587,9 @@
+ 		/* nofail semantic is implemented by the vmalloc fallback */
  		kmalloc_flags &= ~__GFP_NOFAIL;
  	}
- 
+-	trace_android_vh_adjust_kvmalloc_flags(get_order(size), &kmalloc_flags);
 +	trace_android_vh_mm_vip_kvmalloc(&kmalloc_flags);
 +	if (size)
 +		trace_android_vh_adjust_kvmalloc_flags(get_order(size), &kmalloc_flags);
+ 
  	ret = kmalloc_node(size, kmalloc_flags, node);
  
- 	/*
 --- a/mm/vmscan.c
 +++ b/mm/vmscan.c
-@@ -72,6 +72,7 @@
- 
- #undef CREATE_TRACE_POINTS
- #include <trace/hooks/vmscan.h>
-+#include <trace/hooks/mm.h>
- 
- struct scan_control {
- 	/* How many pages shrink_list() should reclaim */
-@@ -1039,6 +1040,12 @@
+@@ -1046,6 +1046,12 @@
  	cond_resched();
  	return freed;
  }
@@ -293,21 +205,48 @@
  
  static void drop_slab_node(int nid)
  {
-@@ -3015,6 +3022,13 @@
- 	fraction[1] = fp;
+@@ -3083,6 +3089,13 @@
  	denominator = ap + fp;
  out:
-+	if (scan_balance == SCAN_FRACT) {
+ 	trace_android_vh_tune_scan_type(&scan_balance);
++	if (scan_balance == SCAN_FRACT && trace_m2481_tune_scan_type_enabled()) {
 +		char choice = scan_balance;
 +
-+		trace_android_vh_tune_scan_type(&choice);
++		trace_m2481_tune_scan_type(&choice);
 +		if ((unsigned char)choice <= SCAN_FILE)
 +			scan_balance = choice;
 +	}
  	for_each_evictable_lru(lru) {
  		int file = is_file_lru(lru);
  		unsigned long lruvec_size;
-@@ -4793,6 +4807,7 @@
+@@ -3259,7 +3272,8 @@
+ 	return pgdat ? &pgdat->__lruvec : NULL;
+ }
+ 
+-static int get_swappiness(struct lruvec *lruvec, struct scan_control *sc)
++static int __get_swappiness(struct lruvec *lruvec, struct scan_control *sc,
++			    int *untuned)
+ {
+ 	int swappiness;
+ 	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
+@@ -3273,9 +3287,16 @@
+ 		return 0;
+ 
+ 	swappiness = mem_cgroup_swappiness(memcg);
++	if (untuned)
++		*untuned = swappiness;
+ 	trace_android_vh_tune_swappiness(&swappiness);
+ 
+ 	return swappiness;
++}
++
++static int get_swappiness(struct lruvec *lruvec, struct scan_control *sc)
++{
++	return __get_swappiness(lruvec, sc, NULL);
+ }
+ 
+ static int get_nr_gens(struct lruvec *lruvec, int type)
+@@ -4871,6 +4892,7 @@
  		       int tier_idx)
  {
  	bool success;
@@ -315,7 +254,7 @@
  	int gen = folio_lru_gen(folio);
  	int type = folio_is_file_lru(folio);
  	int zone = folio_zonenum(folio);
-@@ -4852,6 +4867,14 @@
+@@ -4937,6 +4959,14 @@
  	    (type == LRU_GEN_FILE && folio_test_dirty(folio))) {
  		gen = folio_inc_gen(lruvec, folio, true);
  		list_move(&folio->lru, &lrugen->folios[gen][type][zone]);
@@ -330,13 +269,14 @@
  		return true;
  	}
  
-@@ -5252,6 +5275,25 @@
+@@ -5376,7 +5406,25 @@
+ {
+ 	long nr_to_scan;
  	unsigned long scanned = 0;
- 	unsigned long nr_to_reclaim = get_nr_to_reclaim(sc);
- 	int swappiness = get_swappiness(lruvec, sc);
-+	int original_swappiness = swappiness;
+-	int swappiness = get_swappiness(lruvec, sc);
++	int original_swappiness = 0;
++	int swappiness = __get_swappiness(lruvec, sc, &original_swappiness);
 +
-+	trace_android_vh_tune_swappiness(&swappiness);
 +	trace_android_vh_smartzram_tune_swappiness(&swappiness);
 +	swappiness = clamp(swappiness, 0, 200);
 +
@@ -356,7 +296,7 @@
  
  	/* clean file folios are more likely to exist */
  	if (swappiness && !(sc->gfp_mask & __GFP_IO))
-@@ -5290,6 +5332,12 @@
+@@ -5415,6 +5463,12 @@
  	int seg = lru_gen_memcg_seg(lruvec);
  	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
  	struct pglist_data *pgdat = lruvec_pgdat(lruvec);
@@ -369,21 +309,11 @@
  
  	/* see the comment on MEMCG_NR_GENS */
  	if (!lruvec_is_sizable(lruvec, sc))
-@@ -7714,6 +7762,8 @@
- 						alloc_order);
- 		reclaim_order = balance_pgdat(pgdat, alloc_order,
- 						highest_zoneidx);
-+		trace_android_vh_vmscan_kswapd_done(pgdat->node_id, highest_zoneidx,
-+						    alloc_order, reclaim_order);
- 		if (reclaim_order < alloc_order)
- 			goto kswapd_try_sleep;
- 	}
-@@ -8112,3 +8162,12 @@
+@@ -8245,3 +8299,11 @@
  	}
  }
  EXPORT_SYMBOL_GPL(check_move_unevictable_folios);
-+EXPORT_SYMBOL_GPL(reclaim_pages);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(mm_vmscan_kswapd_wake);
++
 +#ifdef CONFIG_LRU_GEN
 +void mz_adjust_lru_seq(int type, struct lru_gen_folio *lrugen,
 +		       struct lruvec *lruvec, unsigned long *seq)
@@ -408,4 +338,22 @@
 +	trace_android_vh_extfrag_for_order(&info, zone, order);
  	if (info.free_pages == 0)
  		return 0;
+ 
+--- a/kernel/module/main.c
++++ b/kernel/module/main.c
+@@ -1356,6 +1356,15 @@
+ 			/* Ok if resolved.  */
+ 			if (ksym && !IS_ERR(ksym)) {
+ 				sym[i].st_value = kernel_symbol_value(ksym);
++#ifdef CONFIG_ANDROID_VENDOR_HOOKS
++				/* The stock callback has a different KCFI type. */
++				if (!strcmp(name, "__tracepoint_android_vh_tune_scan_type") &&
++				    !strcmp(mod->name, "smartswap_zram")) {
++					extern struct tracepoint __tracepoint_m2481_tune_scan_type;
++
++					sym[i].st_value = (unsigned long)&__tracepoint_m2481_tune_scan_type;
++				}
++#endif
+ 				break;
+ 			}
  

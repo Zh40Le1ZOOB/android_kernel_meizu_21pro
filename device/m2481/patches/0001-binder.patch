@@ -9,7 +9,7 @@
  static int binder_stop_on_user_error;
  
  static int binder_set_stop_on_user_error(const char *val,
-@@ -3889,6 +3891,8 @@
+@@ -3897,6 +3899,8 @@
  err_copy_data_failed:
  	binder_cleanup_deferred_txn_lists(&sgc_head, &pf_head);
  	binder_free_txn_fixups(t);
@@ -18,7 +18,7 @@
  	trace_binder_transaction_failed_buffer_release(t->buffer);
  	binder_transaction_buffer_release(target_proc, NULL, t->buffer,
  					  buffer_offset, true);
-@@ -5562,6 +5566,19 @@
+@@ -5589,6 +5593,19 @@
  	return 0;
  }
  
@@ -38,7 +38,7 @@
  static long binder_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
  {
  	int ret;
-@@ -5776,7 +5793,7 @@
+@@ -5803,7 +5820,7 @@
  			goto err;
  		break;
  	default:
@@ -49,7 +49,7 @@
  	ret = 0;
 --- a/drivers/android/binder_alloc.c
 +++ b/drivers/android/binder_alloc.c
-@@ -360,6 +360,7 @@
+@@ -427,6 +427,7 @@
  			     "%d: pid %d spamming oneway? %zd buffers allocated for a total size of %zd\n",
  			      alloc->pid, pid, num_buffers, total_alloc_size);
  		if (!alloc->oneway_spam_detected) {
@@ -59,26 +59,22 @@
  		}
 --- a/drivers/android/vendor_hooks.c
 +++ b/drivers/android/vendor_hooks.c
-@@ -79,6 +79,13 @@
+@@ -87,6 +87,8 @@
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_arch_set_freq_scale);
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_is_fpsimd_save);
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_transaction_init);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_ioctl);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_alloc);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_alloc_oem_binder_struct);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_transaction_received);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_free_oem_binder_struct);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_special_task);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_free_buf);
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_priority_skip);
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_set_priority);
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_restore_priority);
 --- a/include/trace/hooks/binder.h
 +++ b/include/trace/hooks/binder.h
-@@ -118,6 +118,13 @@
- 		struct binder_buffer *buffer),
- 	TP_ARGS(proc, thread, buffer));
- 
+@@ -147,6 +147,14 @@
+ DECLARE_HOOK(android_vh_binder_has_special_work_ilocked,
+ 	TP_PROTO(struct binder_thread *thread, bool do_proc_work, bool *has_work),
+ 	TP_ARGS(thread, do_proc_work, has_work));
++
 +struct binder_alloc;
 +DECLARE_HOOK(android_vh_binder_ioctl,
 +	TP_PROTO(unsigned int cmd, int *ret),

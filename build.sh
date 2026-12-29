@@ -87,7 +87,7 @@ cp "$obj"/arch/arm64/boot/Image "$obj"/{System.map,Module.symvers,modules.builti
 mv "$dist"/.config "$dist"/kernel.config
 cp "$obj"/include/config/kernel.release "$dist"/
 cat "$dist"/kernel.release
-test "$(cat "$dist"/kernel.release)" = "6.1.25-android14-11"
+test "$(cat "$dist"/kernel.release)" = "6.1.78-android14-11"
 git rev-parse HEAD > "$dist/source-commit"
 git rev-parse HEAD^{tree} > "$dist/source-tree"
 echo "$pin" > "$dist/ack-commit"

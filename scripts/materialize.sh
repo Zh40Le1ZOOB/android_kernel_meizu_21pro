@@ -15,7 +15,7 @@ prepare_m2481() (
         fi
     done
 
-    # Upstream fixes for the pinned 6.1.25 tree. Verify before applying.
+    # Upstream fixes for the pinned 6.1.78 tree. Verify before applying.
     backport() {
         local repo=$1 rev=$2 digest=$3 file="$cache/$2.patch"
         if [[ ! -f "$file" ]]; then
@@ -29,11 +29,6 @@ prepare_m2481() (
     # Keep Flyme atomic filename references on the ACK base.
     backport gregkh/linux f7e65c03d5bff682b9266b37345b861a808024cb \
         952f59730dcced1251395c130c7221b0f5f8a412ed223b0b4ae2bbe9e276ca93
-
-    # Use ACK Binder scheduling. The binder patch locates exports in this older hook list.
-    backport aosp-mirror/kernel_common 740a51391b9bb300bd768d407c3e9695581b86d1 \
-        88efed19e9c0a0f2e23ad7157f930328e1fdf18e3cf969096f0410064f392de6 \
-        --exclude='drivers/android/vendor_hooks.c'
 
     for patch in "$device"/patches/*.patch; do
         patch -d "$src" -p1 --fuzz=0 < "$patch"
