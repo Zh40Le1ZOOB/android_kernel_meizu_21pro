@@ -1,6 +1,6 @@
 --- a/kernel/sched/core.c
 +++ b/kernel/sched/core.c
-@@ -1812,10 +1812,64 @@
+@@ -1812,10 +1812,86 @@
  	rcu_read_unlock();
  }
  
@@ -40,19 +40,41 @@
 +}
 +__ADDRESSABLE(sysctl_sched_uclamp_get);
 +
++/*
++ * Flyme saves a pair only when both limits are below full capacity.
++ * Preserve the otherwise unsaved pair across a boost. All accesses
++ * are serialized with sysctl writers by uclamp_mutex.
++ */
++static unsigned int uclamp_saved_min;
++static bool uclamp_saved_full;
++
 +static int sysctl_sched_uclamp_set(unsigned int min, unsigned int max)
 +{
 +	unsigned int old_min, old_max;
++	bool restore = min == UINT_MAX && max == UINT_MAX;
 +
-+	if (min > max || max > SCHED_CAPACITY_SCALE)
++	if (!restore && (min > max || max > SCHED_CAPACITY_SCALE))
 +		return -EINVAL;
 +
 +	mutex_lock(&uclamp_mutex);
 +	old_min = sysctl_sched_uclamp_util_min;
 +	old_max = sysctl_sched_uclamp_util_max;
++	if (restore) {
++		/* An early or repeated release has no outstanding boost. */
++		if (!uclamp_saved_full)
++			goto out;
++		min = uclamp_saved_min;
++		max = SCHED_CAPACITY_SCALE;
++		uclamp_saved_full = false;
++	} else if (old_max == SCHED_CAPACITY_SCALE) {
++		uclamp_saved_min = old_min;
++		uclamp_saved_full = true;
++	}
++
 +	sysctl_sched_uclamp_util_min = min;
 +	sysctl_sched_uclamp_util_max = max;
 +	uclamp_sync_limits(old_min, old_max);
++out:
 +	mutex_unlock(&uclamp_mutex);
 +
 +	return 0;
@@ -66,7 +88,7 @@
  	int old_min, old_max, old_min_rt;
  	int result;
  
-@@ -1838,21 +1892,7 @@
+@@ -1838,21 +1914,12 @@
  		goto undo;
  	}
  
@@ -85,6 +107,11 @@
 -		static_branch_enable(&sched_uclamp_used);
 -		uclamp_update_root_tg();
 -	}
++	/* Do not roll back a newer userspace policy on boost release. */
++	if (table->data == &sysctl_sched_uclamp_util_min ||
++	    table->data == &sysctl_sched_uclamp_util_max)
++		uclamp_saved_full = false;
++
 +	uclamp_sync_limits(old_min, old_max);
  
  	if (old_min_rt != sysctl_sched_uclamp_util_min_rt_default) {
