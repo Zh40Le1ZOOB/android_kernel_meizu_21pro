@@ -1,0 +1,97 @@
+--- a/drivers/base/firmware_loader/main.c
++++ b/drivers/base/firmware_loader/main.c
+@@ -548,7 +548,7 @@
+ 
+ static int
+ fw_get_filesystem_firmware(struct device *device, struct fw_priv *fw_priv,
+-			   const char *suffix,
++			   unsigned int *denied, const char *suffix,
+ 			   int (*decompress)(struct device *dev,
+ 					     struct fw_priv *fw_priv,
+ 					     size_t in_size,
+@@ -603,12 +603,17 @@
+ 						       file_size_ptr,
+ 						       READING_FIRMWARE);
+ 		if (rc < 0) {
+-			if (rc != -ENOENT)
++			if (rc == -EACCES) {
++				/* A later path or the userspace helper may succeed. */
++				(*denied)++;
++				dev_dbg(device, "access denied to %s\n", path);
++			} else if (rc != -ENOENT) {
+ 				dev_warn(device, "loading %s failed with error %d\n",
+ 					 path, rc);
+-			else
++			} else {
+ 				dev_dbg(device, "loading %s failed for no such file or directory.\n",
+ 					 path);
++			}
+ 			continue;
+ 		}
+ 		size = rc;
+@@ -882,6 +887,7 @@
+ 	struct firmware *fw = NULL;
+ 	struct cred *kern_cred = NULL;
+ 	const struct cred *old_cred;
++	unsigned int denied = 0;
+ 	bool nondirect = false;
+ 	int ret;
+ 
+@@ -918,7 +924,7 @@
+ 	}
+ 	old_cred = override_creds(kern_cred);
+ 
+-	ret = fw_get_filesystem_firmware(device, fw->priv, "", NULL);
++	ret = fw_get_filesystem_firmware(device, fw->priv, &denied, "", NULL);
+ 
+ 	/* Only full reads can support decompression, platform, and sysfs. */
+ 	if (!(opt_flags & FW_OPT_PARTIAL))
+@@ -926,25 +932,27 @@
+ 
+ #ifdef CONFIG_FW_LOADER_COMPRESS_ZSTD
+ 	if (ret == -ENOENT && nondirect)
+-		ret = fw_get_filesystem_firmware(device, fw->priv, ".zst",
++		ret = fw_get_filesystem_firmware(device, fw->priv, &denied, ".zst",
+ 						 fw_decompress_zstd);
+ #endif
+ #ifdef CONFIG_FW_LOADER_COMPRESS_XZ
+ 	if (ret == -ENOENT && nondirect)
+-		ret = fw_get_filesystem_firmware(device, fw->priv, ".xz",
++		ret = fw_get_filesystem_firmware(device, fw->priv, &denied, ".xz",
+ 						 fw_decompress_xz);
+ #endif
+ 	if (ret == -ENOENT && nondirect)
+ 		ret = firmware_fallback_platform(fw->priv);
+ 
+ 	if (ret) {
+-		if (!(opt_flags & FW_OPT_NO_WARN))
+-			dev_warn(device,
+-				 "Direct firmware load for %s failed with error %d\n",
+-				 name, ret);
++		int direct = ret;
++
+ 		if (nondirect)
+ 			ret = firmware_fallback_sysfs(fw, name, device,
+ 						      opt_flags, ret);
++		if (ret && !(opt_flags & FW_OPT_NO_WARN))
++			dev_warn(device,
++				 "firmware %s failed: %d (direct: %d, denied paths: %u)\n",
++				 name, ret, direct, denied);
+ 	} else
+ 		ret = assign_fw(fw, device);
+ 
+--- a/drivers/base/firmware_loader/fallback.c
++++ b/drivers/base/firmware_loader/fallback.c
+@@ -229,11 +229,6 @@
+ 	if (!fw_run_sysfs_fallback(opt_flags))
+ 		return ret;
+ 
+-	if (!(opt_flags & FW_OPT_NO_WARN))
+-		dev_warn(device, "Falling back to sysfs fallback for: %s\n",
+-				 name);
+-	else
+-		dev_dbg(device, "Falling back to sysfs fallback for: %s\n",
+-				name);
++	dev_dbg(device, "falling back to sysfs for %s\n", name);
+ 	return fw_load_from_user_helper(fw, name, device, opt_flags);
+ }
