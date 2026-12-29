@@ -1,0 +1,36 @@
+name: M2481 TWRP
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_run:
+        description: Successful device kernel workflow run ID
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUN_ID: ${{ inputs.kernel_run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select the matching device kernel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/build.json"
+          jq -e '.path==".github/workflows/kernel.yml" and .conclusion=="success" and .head_branch=="main" and (.event=="push" or .event=="workflow_dispatch")' "$RUNNER_TEMP/build.json"
+          n=$(jq -r .run_number "$RUNNER_TEMP/build.json")
+          gh run download "$RUN_ID" -n "kernel-$n" -D dist/device
+          test "$(git rev-parse HEAD:common)" = "$(cat dist/device/ack-commit)"
+          test "$(jq -r .head_sha "$RUNNER_TEMP/build.json")" = "$(cat dist/device/source-commit)"
+          sha256sum -c dist/device/source-inputs.sha256
+          python3 tools/vendor_abi.py dist/device/Module.symvers
+      - uses: ./.github/actions/m2481-recovery

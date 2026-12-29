@@ -1,0 +1,59 @@
+name: kernel
+on:
+  workflow_dispatch:
+  push:
+permissions:
+  contents: read
+jobs:
+  arm64:
+    name: M2481 GKI and TWRP
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libelf-dev libssl-dev bc bison flex dwarves lz4
+      - uses: actions/cache/restore@v4
+        id: android-llvm
+        with:
+          path: ${{ runner.temp }}/clang
+          key: android-linux-clang-425c8149f17c8d9914bf690b4d5abe45a13fb993-r487747c
+      - name: Android Clang 17
+        if: steps.android-llvm.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/clang"
+          url=https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/425c8149f17c8d9914bf690b4d5abe45a13fb993/clang-r487747c.tar.gz
+          curl --retry 3 -fsSL "$url" -o "$RUNNER_TEMP/clang.tar.gz"
+          tar -xzf "$RUNNER_TEMP/clang.tar.gz" -C "$RUNNER_TEMP/clang"
+      - uses: actions/cache/save@v4
+        if: steps.android-llvm.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/clang
+          key: android-linux-clang-425c8149f17c8d9914bf690b4d5abe45a13fb993-r487747c
+      - name: Verify toolchain
+        run: |
+          "$RUNNER_TEMP/clang/bin/clang" --version | grep r487747c
+          echo "$RUNNER_TEMP/clang/bin" >> "$GITHUB_PATH"
+      - name: Build M2481 GKI
+        run: bash build.sh
+      - name: Audit pinned arm64 KMI
+        run: |
+          python3 tools/gki.py dist/device \
+            --android out/device/common/android \
+            --header out/device/out/kernel/module/gki_module_unprotected.h \
+            | tee dist/device/kmi-summary.txt
+      - name: Verify extension in generated module policy
+        run: python3 tools/kmi_extension.py dist/device --header out/device/out/kernel/module/gki_module_unprotected.h | tee dist/device/extension.txt
+      - name: Compare installed module requirements
+        run: python3 tools/vendor_abi.py dist/device/Module.symvers | tee dist/device/abi-report.tsv
+      - name: Validate final ARM64 image and indirect reclaim callback
+        run: python3 tools/boot_image.py dist/device | tee dist/device/image-check.txt
+      - name: Build the paired TWRP from this device kernel
+        uses: ./.github/actions/m2481-recovery
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel-${{ github.run_number }}
+          path: dist/device/
+          if-no-files-found: error

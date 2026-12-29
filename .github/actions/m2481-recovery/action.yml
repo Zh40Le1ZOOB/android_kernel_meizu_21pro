@@ -1,0 +1,29 @@
+name: Build and verify M2481 recovery
+description: Use the device kernel artifact in dist/device/ and the TWRP tree from this checkout.
+runs:
+  using: composite
+  steps:
+    - name: Fetch pinned recovery and Android AVB tool
+      shell: bash
+      run: |
+        set -euo pipefail
+        curl --retry 4 -fsSL https://github.com/adontoo/device_meizu_m2481-TWRP/releases/download/2026-08-07-31223316949/TWRP-3.7.1-16--2026-08-07.img -o base.img
+        curl --retry 4 -fsSL 'https://android.googlesource.com/platform/external/avb/+/refs/tags/android-16.0.0_r1/avbtool.py?format=TEXT' | base64 -d > avbtool.py
+        echo 'e5a664a38db623da00f080219bc0ee60a640a9dc4a872803616fae4938ac749b  avbtool.py' | sha256sum -c -
+        python3 -m venv .venv
+        .venv/bin/pip install --only-binary=:all: lz4==4.4.5
+    - name: Build and verify recovery ramdisk
+      shell: bash
+      run: |
+        set -euo pipefail
+        .venv/bin/python twrp/repack.py base.img dist/device avbtool.py result
+        .venv/bin/python twrp/verify.py base.img result/recovery.img | tee result/contents.txt
+        python3 avbtool.py info_image --image result/recovery.img > result/avb.txt
+        cp dist/device/{kernel.release,source-commit,ack-commit,Image.sha256} result/
+        git rev-parse HEAD > result/recovery-commit
+        (cd result && sha256sum -c SHA256SUMS)
+    - uses: actions/upload-artifact@v4
+      with:
+        name: m2481-twrp-${{ github.run_id }}
+        path: result/
+        if-no-files-found: error
