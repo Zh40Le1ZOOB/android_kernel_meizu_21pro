@@ -1,0 +1,51 @@
+--- a/fs/proc/generic.c
++++ b/fs/proc/generic.c
+@@ -515,9 +515,26 @@
+ }
+ EXPORT_SYMBOL(proc_mkdir_mode);
+ 
++/*
++ * Flyme's reclaim drivers each claim the same top-level directory.
++ * Keep the parent in procfs so their registration order and lifetimes
++ * are independent. Each driver still owns its own subtree.
++ */
++static struct proc_dir_entry *mz_memory __ro_after_init;
++
++static int __init proc_mz_memory_init(void)
++{
++	mz_memory = proc_mkdir_data("mz_memory", 0, NULL, NULL);
++	return mz_memory ? 0 : -ENOMEM;
++}
++fs_initcall(proc_mz_memory_init);
++
+ struct proc_dir_entry *proc_mkdir(const char *name,
+ 		struct proc_dir_entry *parent)
+ {
++	if (!parent && mz_memory && name && !strcmp(name, mz_memory->name))
++		return mz_memory;
++
+ 	return proc_mkdir_data(name, 0, parent, NULL);
+ }
+ EXPORT_SYMBOL(proc_mkdir);
+@@ -697,6 +714,10 @@
+ 	len = strlen(fn);
+ 
+ 	de = pde_subdir_find(parent, fn, len);
++	if (de && de == mz_memory) {
++		write_unlock(&proc_subdir_lock);
++		return;
++	}
+ 	if (de) {
+ 		if (unlikely(pde_is_permanent(de))) {
+ 			WARN(1, "removing permanent /proc entry '%s'", de->name);
+@@ -739,6 +760,10 @@
+ 	if (!root) {
+ 		write_unlock(&proc_subdir_lock);
+ 		return -ENOENT;
++	}
++	if (root == mz_memory) {
++		write_unlock(&proc_subdir_lock);
++		return -EBUSY;
+ 	}
+ 	if (unlikely(pde_is_permanent(root))) {
+ 		write_unlock(&proc_subdir_lock);
