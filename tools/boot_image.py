@@ -12,7 +12,7 @@ from vendor_abi import build_abi
 
 FACTORY = "666db36f9b3c821528ea601dc1a0ccbbd9c9169900af28558cc4f07010620818"
 CERT = "3176ab51bb9738ebefa8e76efb9f495544036b80d1096e907ddbed7c5012b764"
-RELEASE = b"6.1.162-android14-11"
+RELEASE = b"6.1.182-android14-11"
 PAGE = 4096
 
 

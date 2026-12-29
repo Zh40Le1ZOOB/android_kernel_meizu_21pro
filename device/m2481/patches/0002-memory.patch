@@ -1,9 +1,9 @@
 --- a/drivers/android/vendor_hooks.c
 +++ b/drivers/android/vendor_hooks.c
-@@ -508,3 +508,12 @@
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_fas_gpu_qos_update_tracer);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_nr_pcp_alloc);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_pcp_alloc_factor_adjust);
+@@ -595,3 +595,12 @@
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_free_swap_slot_bypass);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_swap_device_swapon);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_swap_device_swapoff);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_extfrag_for_order);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_tune_watermark_ratio);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_watermark_scale_factor);
@@ -25,7 +25,7 @@
  struct mm_struct;
 --- a/include/linux/mm_inline.h
 +++ b/include/linux/mm_inline.h
-@@ -217,6 +217,9 @@
+@@ -220,6 +220,9 @@
  	VM_WARN_ON_ONCE(lru_gen_is_active(lruvec, old_gen) && !lru_gen_is_active(lruvec, new_gen));
  }
  
@@ -35,7 +35,7 @@
  static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio, bool reclaiming)
  {
  	unsigned long seq;
-@@ -253,6 +256,7 @@
+@@ -256,6 +259,7 @@
  	else
  		seq = lrugen->min_seq[type] + 1;
  
@@ -45,10 +45,10 @@
  	/* see the comment on MIN_NR_GENS about PG_active */
 --- a/include/trace/hooks/mm.h
 +++ b/include/trace/hooks/mm.h
-@@ -350,6 +350,42 @@
- 		struct per_cpu_pages *pcp, struct page *page, int migratetype,
- 		unsigned int order),
- 	TP_ARGS(zone, pad, pcp, page, migratetype, order));
+@@ -513,6 +513,42 @@
+ DECLARE_HOOK(android_vh_adjust_nr_reclaimed,
+ 	TP_PROTO(struct folio *folio, unsigned int *nr_reclaimed),
+ 	TP_ARGS(folio, nr_reclaimed));
 +
 +struct lru_gen_folio;
 +struct lruvec;
@@ -90,7 +90,7 @@
  /* This part must be outside protection */
 --- a/mm/memcontrol.c
 +++ b/mm/memcontrol.c
-@@ -5226,6 +5226,12 @@
+@@ -5258,6 +5258,12 @@
  	mem_cgroup_id_put_many(memcg, 1);
  }
  
@@ -105,15 +105,15 @@
   * @id: the memcg id to look up
 --- a/mm/page_alloc.c
 +++ b/mm/page_alloc.c
-@@ -5345,6 +5345,7 @@
- 	unsigned int zonelist_iter_cookie;
- 	int reserve_flags;
- 	unsigned long alloc_start = jiffies;
+@@ -5356,6 +5356,7 @@
+ 	unsigned long pages_reclaimed = 0;
+ 	int retry_loop_count = 0;
+ 	u64 stime = 0;
 +	int vip = 0;
- 	bool should_alloc_retry = false;
+ 
  	/*
  	 * We also sanity check to catch abuse of atomic reserves being used by
-@@ -5368,6 +5369,7 @@
+@@ -5381,6 +5382,7 @@
  	 * alloc_flags precisely. So we do that now.
  	 */
  	alloc_flags = gfp_to_alloc_flags(gfp_mask, order);
@@ -121,16 +121,16 @@
  
  	/*
  	 * We need to recalculate the starting point for the zonelist iterator
-@@ -5638,6 +5640,8 @@
+@@ -5667,6 +5669,8 @@
  			"page allocation failure: order:%u", order);
  got_pg:
  	trace_android_vh_alloc_pages_slowpath(gfp_mask, order, alloc_start);
 +	if (vip)
 +		trace_android_vh_mm_vip_alloc_harder_stat(alloc_flags, alloc_start, order);
+ 	trace_android_vh_alloc_pages_slowpath_end(&gfp_mask, order, alloc_start,
+ 			stime, did_some_progress, pages_reclaimed, retry_loop_count);
  	return page;
- }
- 
-@@ -9090,6 +9094,10 @@
+@@ -9125,6 +9129,10 @@
  	struct zone *zone;
  	unsigned long flags;
  
@@ -141,7 +141,7 @@
  	/* Calculate total number of !ZONE_HIGHMEM pages */
  	for_each_zone(zone) {
  		if (!is_highmem(zone))
-@@ -9097,7 +9105,8 @@
+@@ -9132,7 +9140,8 @@
  	}
  
  	for_each_zone(zone) {
@@ -151,7 +151,7 @@
  
  		spin_lock_irqsave(&zone->lock, flags);
  		tmp = (u64)pages_min * zone_managed_pages(zone);
-@@ -9132,11 +9141,22 @@
+@@ -9167,11 +9176,22 @@
  		 */
  		tmp = max_t(u64, tmp >> 2,
  			    mult_frac(zone_managed_pages(zone),
@@ -192,7 +192,7 @@
  
 --- a/mm/vmscan.c
 +++ b/mm/vmscan.c
-@@ -3130,6 +3130,13 @@
+@@ -3160,6 +3160,13 @@
  	denominator = ap + fp;
  out:
  	trace_android_vh_tune_scan_type(&scan_balance);
@@ -206,7 +206,7 @@
  	for_each_evictable_lru(lru) {
  		int file = is_file_lru(lru);
  		unsigned long lruvec_size;
-@@ -3307,7 +3314,8 @@
+@@ -3337,7 +3344,8 @@
  	return pgdat ? &pgdat->__lruvec : NULL;
  }
  
@@ -216,7 +216,7 @@
  {
  	int swappiness;
  	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
-@@ -3321,9 +3329,16 @@
+@@ -3351,9 +3359,16 @@
  		return 0;
  
  	swappiness = mem_cgroup_swappiness(memcg);
@@ -233,16 +233,16 @@
  }
  
  static int get_nr_gens(struct lruvec *lruvec, int type)
-@@ -4919,6 +4934,7 @@
+@@ -4976,6 +4991,7 @@
  		       int tier_idx)
  {
  	bool success;
 +	bool protect = false;
+ 	bool dirty, writeback;
  	int gen = folio_lru_gen(folio);
  	int type = folio_is_file_lru(folio);
- 	int zone = folio_zonenum(folio);
-@@ -4985,6 +5001,14 @@
- 	    (type == LRU_GEN_FILE && folio_test_dirty(folio))) {
+@@ -5051,6 +5067,14 @@
+ 	    (type == LRU_GEN_FILE && dirty)) {
  		gen = folio_inc_gen(lruvec, folio, true);
  		list_move(&folio->lru, &lrugen->folios[gen][type][zone]);
 +		return true;
@@ -256,7 +256,7 @@
  		return true;
  	}
  
-@@ -5425,7 +5449,25 @@
+@@ -5496,7 +5520,25 @@
  {
  	long nr_to_scan;
  	unsigned long scanned = 0;
@@ -283,20 +283,23 @@
  
  	/* clean file folios are more likely to exist */
  	if (swappiness && !(sc->gfp_mask & __GFP_IO))
-@@ -5464,6 +5506,12 @@
+@@ -5542,9 +5584,15 @@
  	int seg = lru_gen_memcg_seg(lruvec);
  	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
  	struct pglist_data *pgdat = lruvec_pgdat(lruvec);
 +	bool skip = false;
+ 
+ 	/* lru_gen_age_node() called mem_cgroup_calculate_protection() */
+ 	if (mem_cgroup_below_min(NULL, memcg))
++		return MEMCG_LRU_YOUNG;
 +
 +	/* Honor the same vendor reclaim decision as shrink_node_memcgs(). */
 +	trace_android_vh_shrink_node_memcgs(memcg, &skip);
 +	if (skip)
-+		return MEMCG_LRU_YOUNG;
+ 		return MEMCG_LRU_YOUNG;
  
  	/* see the comment on MEMCG_NR_GENS */
- 	if (!lruvec_is_sizable(lruvec, sc))
-@@ -8323,3 +8371,11 @@
+@@ -8429,3 +8477,11 @@
  	}
  }
  EXPORT_SYMBOL_GPL(check_move_unevictable_folios);
@@ -328,7 +331,7 @@
  
 --- a/kernel/module/main.c
 +++ b/kernel/module/main.c
-@@ -1356,6 +1356,15 @@
+@@ -1358,6 +1358,15 @@
  			/* Ok if resolved.  */
  			if (ksym && !IS_ERR(ksym)) {
  				sym[i].st_value = kernel_symbol_value(ksym);

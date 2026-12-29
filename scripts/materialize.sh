@@ -15,7 +15,7 @@ prepare_m2481() (
         fi
     done
 
-    # Upstream fixes for the pinned 6.1.162 tree. Verify before applying.
+    # Upstream fixes for the pinned 6.1.182 tree. Verify before applying.
     backport() {
         local repo=$1 rev=$2 digest=$3 file="$cache/$2.patch"
         if [[ ! -f "$file" ]]; then

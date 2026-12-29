@@ -7,7 +7,7 @@ import csv
 import hashlib
 from pathlib import Path
 
-ACK_SHA256 = "77bcb18881b5ff9bd612dc992324868d6e103820faaba15b8c750e389032788e"
+ACK_SHA256 = "096738f84e027cdd449cc564ea16ab73bd7d933c64c23322d9b973e48dd0e5b9"
 
 
 def load_abi(abi):
