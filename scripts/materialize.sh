@@ -26,13 +26,9 @@ prepare_m2481() (
         git -C "$src" apply "$@" "$file"
     }
 
-    # Atomic filename references, Android debug symbols and FUSE-BPF release.
+    # Keep Flyme atomic filename references on the ACK base.
     backport gregkh/linux f7e65c03d5bff682b9266b37345b861a808024cb \
         952f59730dcced1251395c130c7221b0f5f8a412ed223b0b4ae2bbe9e276ca93
-    backport aosp-mirror/kernel_common dfabd2e38be31725210d182c5648b8c24157cef8 \
-        eb1ae55aadb98dc9e15143e6838e6c32b6e2b4f94b3b353fed18cc5def214883
-    backport aosp-mirror/kernel_common 9ea87136d184cb4747e6fef7f9cac152687c566f \
-        dc15e7c16579dfc7db6f53e867c93bc5604f719965753ccb4fd06b15cd59f667
 
     # Use ACK Binder scheduling. The binder patch locates exports in this older hook list.
     backport aosp-mirror/kernel_common 740a51391b9bb300bd768d407c3e9695581b86d1 \

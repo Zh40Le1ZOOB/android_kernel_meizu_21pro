@@ -7,7 +7,7 @@ import csv
 import hashlib
 from pathlib import Path
 
-ACK_SHA256 = "ab044299119fad65b18b35c78eae626265474c7ea5b573307d3f6c22ab1da43a"
+ACK_SHA256 = "4928641256acea5096474154523812a53ffdc1b2634dabde1f42d6b5c4038bef"
 
 
 def load_abi(abi):
@@ -27,21 +27,7 @@ def load_abi(abi):
 
 # These optional Flyme exports have no installed consumers or ACK requirement.
 # Keep the stock manifest intact so firmware changes fail the check below.
-UNUSED = set(
-    """ttm_tt_unpopulate ufshcd_mcq_config_mac ufshcd_mcq_read_cqis
-    ufshcd_mcq_make_queues_operational cgroup_add_dfl_cftypes
-    shrink_active_list shrink_inactive_list shrink_list""".split()
-)
-UNUSED.update(
-    prefix + "android_vh_" + hook
-    for prefix in ("__tracepoint_", "__traceiter_")
-    for hook in (
-        "free_one_page_bypass",
-        "rmqueue_smallest_bypass",
-        "enable_thermal_genl_check",
-        "enable_thermal_power_throttle",
-    )
-)
+UNUSED = {"shrink_active_list", "shrink_inactive_list", "shrink_list"}
 
 
 def build_abi(abi, dist):

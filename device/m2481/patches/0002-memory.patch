@@ -1,9 +1,9 @@
 --- a/drivers/android/vendor_hooks.c
 +++ b/drivers/android/vendor_hooks.c
-@@ -314,3 +314,19 @@
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_skip_swap_map_write);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_post_image_save);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_madvise_cold_pageout_skip);
+@@ -313,3 +313,19 @@
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_free_one_page_bypass);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_regmap_update);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_enable_thermal_genl_check);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_adjust_alloc_flags);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_extfrag_for_order);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_tune_watermark_ratio);
@@ -70,9 +70,9 @@
  	/* see the comment on MIN_NR_GENS about PG_active */
 --- a/include/trace/hooks/mm.h
 +++ b/include/trace/hooks/mm.h
-@@ -123,6 +123,58 @@
- 	TP_PROTO(struct cgroup_subsys_state *css, struct mem_cgroup *memcg),
- 	TP_ARGS(css, memcg));
+@@ -130,6 +130,58 @@
+ 		int fpi_flags, bool *bypass),
+ 	TP_ARGS(page, zone, order, migratetype, fpi_flags, bypass));
  
 +struct lru_gen_folio;
 +struct lruvec;
@@ -167,7 +167,7 @@
   * @id: the memcg id to look up
 --- a/mm/page_alloc.c
 +++ b/mm/page_alloc.c
-@@ -5119,6 +5119,8 @@
+@@ -5130,6 +5130,8 @@
  	unsigned int zonelist_iter_cookie;
  	int reserve_flags;
  	unsigned long alloc_start = jiffies;
@@ -176,7 +176,7 @@
  	/*
  	 * We also sanity check to catch abuse of atomic reserves being used by
  	 * callers that are not in atomic context.
-@@ -5140,6 +5142,7 @@
+@@ -5151,6 +5153,7 @@
  	 * alloc_flags precisely. So we do that now.
  	 */
  	alloc_flags = gfp_to_alloc_flags(gfp_mask);
@@ -184,7 +184,7 @@
  
  	/*
  	 * We need to recalculate the starting point for the zonelist iterator
-@@ -5395,6 +5398,8 @@
+@@ -5406,6 +5409,8 @@
  			"page allocation failure: order:%u", order);
  got_pg:
  	trace_android_vh_alloc_pages_slowpath(gfp_mask, order, alloc_start);
@@ -193,7 +193,7 @@
  	return page;
  }
  
-@@ -8839,6 +8844,10 @@
+@@ -8850,6 +8855,10 @@
  	struct zone *zone;
  	unsigned long flags;
  
@@ -204,7 +204,7 @@
  	/* Calculate total number of !ZONE_HIGHMEM pages */
  	for_each_zone(zone) {
  		if (!is_highmem(zone))
-@@ -8846,7 +8855,8 @@
+@@ -8857,7 +8866,8 @@
  	}
  
  	for_each_zone(zone) {
@@ -214,7 +214,7 @@
  
  		spin_lock_irqsave(&zone->lock, flags);
  		tmp = (u64)pages_min * zone_managed_pages(zone);
-@@ -8881,11 +8891,22 @@
+@@ -8892,11 +8902,22 @@
  		 */
  		tmp = max_t(u64, tmp >> 2,
  			    mult_frac(zone_managed_pages(zone),
@@ -307,15 +307,15 @@
  	for_each_evictable_lru(lru) {
  		int file = is_file_lru(lru);
  		unsigned long lruvec_size;
-@@ -4792,6 +4806,7 @@
- static bool sort_folio(struct lruvec *lruvec, struct folio *folio, int tier_idx)
+@@ -4793,6 +4807,7 @@
+ 		       int tier_idx)
  {
  	bool success;
 +	bool protect = false;
  	int gen = folio_lru_gen(folio);
  	int type = folio_is_file_lru(folio);
  	int zone = folio_zonenum(folio);
-@@ -4844,6 +4859,14 @@
+@@ -4852,6 +4867,14 @@
  	    (type == LRU_GEN_FILE && folio_test_dirty(folio))) {
  		gen = folio_inc_gen(lruvec, folio, true);
  		list_move(&folio->lru, &lrugen->folios[gen][type][zone]);
@@ -330,7 +330,7 @@
  		return true;
  	}
  
-@@ -5242,6 +5265,25 @@
+@@ -5252,6 +5275,25 @@
  	unsigned long scanned = 0;
  	unsigned long nr_to_reclaim = get_nr_to_reclaim(sc);
  	int swappiness = get_swappiness(lruvec, sc);
@@ -356,7 +356,7 @@
  
  	/* clean file folios are more likely to exist */
  	if (swappiness && !(sc->gfp_mask & __GFP_IO))
-@@ -5280,6 +5322,12 @@
+@@ -5290,6 +5332,12 @@
  	int seg = lru_gen_memcg_seg(lruvec);
  	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
  	struct pglist_data *pgdat = lruvec_pgdat(lruvec);
@@ -369,7 +369,7 @@
  
  	/* see the comment on MEMCG_NR_GENS */
  	if (!lruvec_is_sizable(lruvec, sc))
-@@ -7704,6 +7752,8 @@
+@@ -7714,6 +7762,8 @@
  						alloc_order);
  		reclaim_order = balance_pgdat(pgdat, alloc_order,
  						highest_zoneidx);
@@ -378,7 +378,7 @@
  		if (reclaim_order < alloc_order)
  			goto kswapd_try_sleep;
  	}
-@@ -8102,3 +8152,12 @@
+@@ -8112,3 +8162,12 @@
  	}
  }
  EXPORT_SYMBOL_GPL(check_move_unevictable_folios);

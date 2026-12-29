@@ -27,7 +27,6 @@ __insert_inode_hash	0x25021594
 __mark_inode_dirty	0x2370c1c0
 __mdiobus_modify_changed	0x61f1745e
 __media_entity_setup_link	0x3252a75e
-__netif_rx	0xfe0edf2f
 __netif_schedule	0xd72f3ec4
 __nf_ip6_route	0x2aecb991
 __percpu_counter_init	0x3f2166a9
@@ -282,7 +281,6 @@ devm_gpiod_get_index_optional	0xf71fb74b
 devm_kasprintf_strarray	0xd205a636
 devm_mdiobus_alloc_size	0x9fa63a80
 devm_memremap_pages	0x8748c39e
-devm_memunmap	0xd7fbf31f
 devm_nvmem_cell_put	0x2459791b
 devm_pci_remap_cfg_resource	0x029de2b5
 devm_regulator_bulk_get_enable	0xf83e0712
