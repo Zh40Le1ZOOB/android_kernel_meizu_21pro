@@ -1,0 +1,104 @@
+--- a/fs/sysfs/file.c
++++ b/fs/sysfs/file.c
+@@ -336,6 +336,19 @@
+ 	return 0;
+ }
+ 
++int sysfs_create_file_masked(struct kobject *kobj, const struct attribute *attr,
++			     umode_t drop, const void *ns)
++{
++	kuid_t uid;
++	kgid_t gid;
++
++	if (WARN_ON(!kobj || !kobj->sd || !attr))
++		return -EINVAL;
++
++	kobject_get_ownership(kobj, &uid, &gid);
++	return sysfs_add_file_mode_ns(kobj->sd, attr, attr->mode & ~drop, uid, gid, ns);
++}
++
+ /**
+  * sysfs_create_file_ns - create an attribute file for an object with custom ns
+  * @kobj: object we're creating for
+@@ -345,14 +358,7 @@
+ int sysfs_create_file_ns(struct kobject *kobj, const struct attribute *attr,
+ 			 const void *ns)
+ {
+-	kuid_t uid;
+-	kgid_t gid;
+-
+-	if (WARN_ON(!kobj || !kobj->sd || !attr))
+-		return -EINVAL;
+-
+-	kobject_get_ownership(kobj, &uid, &gid);
+-	return sysfs_add_file_mode_ns(kobj->sd, attr, attr->mode, uid, gid, ns);
++	return sysfs_create_file_masked(kobj, attr, 0, ns);
+ }
+ EXPORT_SYMBOL_GPL(sysfs_create_file_ns);
+ 
+--- a/include/linux/sysfs.h
++++ b/include/linux/sysfs.h
+@@ -270,6 +270,9 @@
+ void sysfs_remove_mount_point(struct kobject *parent_kobj,
+ 			      const char *name);
+ 
++int __must_check sysfs_create_file_masked(struct kobject *kobj,
++					const struct attribute *attr,
++					umode_t drop, const void *ns);
+ int __must_check sysfs_create_file_ns(struct kobject *kobj,
+ 				      const struct attribute *attr,
+ 				      const void *ns);
+@@ -393,6 +396,13 @@
+ {
+ }
+ 
++static inline int sysfs_create_file_masked(struct kobject *kobj,
++					 const struct attribute *attr,
++					 umode_t drop, const void *ns)
++{
++	return 0;
++}
++
+ static inline int sysfs_create_file_ns(struct kobject *kobj,
+ 				       const struct attribute *attr,
+ 				       const void *ns)
+--- a/drivers/base/core.c
++++ b/drivers/base/core.c
+@@ -3010,19 +3010,24 @@
+ int device_create_file(struct device *dev,
+ 		       const struct device_attribute *attr)
+ {
+-	int error = 0;
+-
+-	if (dev) {
+-		WARN(((attr->attr.mode & S_IWUGO) && !attr->store),
+-			"Attribute %s: write permission without 'store'\n",
+-			attr->attr.name);
+-		WARN(((attr->attr.mode & S_IRUGO) && !attr->show),
+-			"Attribute %s: read permission without 'show'\n",
+-			attr->attr.name);
+-		error = sysfs_create_file(&dev->kobj, &attr->attr);
+-	}
+-
+-	return error;
++	umode_t mode;
++
++	if (!dev)
++		return 0;
++
++	/* Preserve the driver's attribute pointer for show/store callbacks. */
++	mode = attr->attr.mode;
++	if (!attr->store)
++		mode &= ~S_IWUGO;
++	if (!attr->show)
++		mode &= ~S_IRUGO;
++	if (mode == attr->attr.mode)
++		return sysfs_create_file(&dev->kobj, &attr->attr);
++
++	dev_warn(dev, "restricting %s to mode %o for available callbacks\n",
++		 attr->attr.name, mode);
++	return sysfs_create_file_masked(&dev->kobj, &attr->attr,
++					attr->attr.mode ^ mode, NULL);
+ }
+ EXPORT_SYMBOL_GPL(device_create_file);
+ 
