@@ -43,7 +43,6 @@ def build_abi(abi, dist):
         raise ValueError("recheck optional Flyme exports")
 
     expected = {k: ack.get(k, v) for k, v in stock.items() if k not in UNUSED}
-    expected["xhci_vendor_get_ops"] = "0x52ad791e"
     actual = set()
     for row in (dist / "filename-abi.tsv").read_text().splitlines():
         module, name, public, native = row.split()
