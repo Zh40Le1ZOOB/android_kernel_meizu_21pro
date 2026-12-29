@@ -108,7 +108,8 @@ if __name__ == "__main__":
     parser.add_argument("--header", type=Path)
     args = parser.parse_args()
     listed, crcs = reference(args.android)
-    if listed != crcs.keys():
+    # The ACK STG also tracks exports outside the public symbol lists.
+    if not listed <= crcs.keys():
         raise SystemExit("incomplete ACK KMI reference")
     if args.header:
         validate_header(listed, args.header)
