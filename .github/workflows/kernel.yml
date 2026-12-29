@@ -9,6 +9,9 @@ jobs:
     name: M2481 GKI and TWRP
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - name: Build tools
