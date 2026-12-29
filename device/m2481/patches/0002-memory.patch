@@ -334,7 +334,20 @@
  
  	/* clean file folios are more likely to exist */
  	if (swappiness && !(sc->gfp_mask & __GFP_IO))
-@@ -7704,6 +7731,8 @@
+@@ -5280,6 +5307,12 @@
+ 	int seg = lru_gen_memcg_seg(lruvec);
+ 	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
+ 	struct pglist_data *pgdat = lruvec_pgdat(lruvec);
++	bool skip = false;
++
++	/* Honor the same vendor reclaim decision as shrink_node_memcgs(). */
++	trace_android_vh_shrink_node_memcgs(memcg, &skip);
++	if (skip)
++		return MEMCG_LRU_YOUNG;
+ 
+ 	/* see the comment on MEMCG_NR_GENS */
+ 	if (!lruvec_is_sizable(lruvec, sc))
+@@ -7704,6 +7737,8 @@
  						alloc_order);
  		reclaim_order = balance_pgdat(pgdat, alloc_order,
  						highest_zoneidx);
@@ -343,7 +356,7 @@
  		if (reclaim_order < alloc_order)
  			goto kswapd_try_sleep;
  	}
-@@ -8102,3 +8131,12 @@
+@@ -8102,3 +8137,12 @@
  	}
  }
  EXPORT_SYMBOL_GPL(check_move_unevictable_folios);
