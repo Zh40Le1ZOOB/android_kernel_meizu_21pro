@@ -1,0 +1,91 @@
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -1812,10 +1812,64 @@
+ 	rcu_read_unlock();
+ }
+ 
++static void uclamp_sync_limits(unsigned int old_min, unsigned int old_max)
++{
++	bool update_root_tg = false;
++
++	lockdep_assert_held(&uclamp_mutex);
++
++	if (old_min != sysctl_sched_uclamp_util_min) {
++		uclamp_se_set(&uclamp_default[UCLAMP_MIN],
++			      sysctl_sched_uclamp_util_min, false);
++		update_root_tg = true;
++	}
++	if (old_max != sysctl_sched_uclamp_util_max) {
++		uclamp_se_set(&uclamp_default[UCLAMP_MAX],
++			      sysctl_sched_uclamp_util_max, false);
++		update_root_tg = true;
++	}
++
++	if (update_root_tg) {
++		static_branch_enable(&sched_uclamp_used);
++		uclamp_update_root_tg();
++	}
++}
++
++/* Flyme thermal modules resolve these callbacks by name. */
++static void sysctl_sched_uclamp_get(unsigned int *min, unsigned int *max)
++{
++	if (!min || !max)
++		return;
++
++	mutex_lock(&uclamp_mutex);
++	*min = sysctl_sched_uclamp_util_min;
++	*max = sysctl_sched_uclamp_util_max;
++	mutex_unlock(&uclamp_mutex);
++}
++__ADDRESSABLE(sysctl_sched_uclamp_get);
++
++static int sysctl_sched_uclamp_set(unsigned int min, unsigned int max)
++{
++	unsigned int old_min, old_max;
++
++	if (min > max || max > SCHED_CAPACITY_SCALE)
++		return -EINVAL;
++
++	mutex_lock(&uclamp_mutex);
++	old_min = sysctl_sched_uclamp_util_min;
++	old_max = sysctl_sched_uclamp_util_max;
++	sysctl_sched_uclamp_util_min = min;
++	sysctl_sched_uclamp_util_max = max;
++	uclamp_sync_limits(old_min, old_max);
++	mutex_unlock(&uclamp_mutex);
++
++	return 0;
++}
++__ADDRESSABLE(sysctl_sched_uclamp_set);
++
+ static int sysctl_sched_uclamp_handler(struct ctl_table *table, int write,
+ 				void *buffer, size_t *lenp, loff_t *ppos)
+ {
+-	bool update_root_tg = false;
+ 	int old_min, old_max, old_min_rt;
+ 	int result;
+ 
+@@ -1838,21 +1892,7 @@
+ 		goto undo;
+ 	}
+ 
+-	if (old_min != sysctl_sched_uclamp_util_min) {
+-		uclamp_se_set(&uclamp_default[UCLAMP_MIN],
+-			      sysctl_sched_uclamp_util_min, false);
+-		update_root_tg = true;
+-	}
+-	if (old_max != sysctl_sched_uclamp_util_max) {
+-		uclamp_se_set(&uclamp_default[UCLAMP_MAX],
+-			      sysctl_sched_uclamp_util_max, false);
+-		update_root_tg = true;
+-	}
+-
+-	if (update_root_tg) {
+-		static_branch_enable(&sched_uclamp_used);
+-		uclamp_update_root_tg();
+-	}
++	uclamp_sync_limits(old_min, old_max);
+ 
+ 	if (old_min_rt != sysctl_sched_uclamp_util_min_rt_default) {
+ 		static_branch_enable(&sched_uclamp_used);
