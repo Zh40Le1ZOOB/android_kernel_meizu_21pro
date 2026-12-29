@@ -1,0 +1,71 @@
+--- a/include/linux/fs.h
++++ b/include/linux/fs.h
+@@ -2745,10 +2745,18 @@
+ struct filename {
+ 	const char		*name;	/* pointer to actual string */
+ 	const __user char	*uptr;	/* original userland pointer */
++#if defined(__GENKSYMS__) && !defined(M2481_FLYME_FILENAME)
++	int			refcnt;
++#else
+ 	atomic_t		refcnt;
++#endif
+ 	struct audit_names	*aname;
+ 	const char		iname[];
+ };
++/* ACK and Flyme share the same storage and alignment for this counter. */
++static_assert(sizeof(atomic_t) == sizeof(int));
++static_assert(__alignof__(atomic_t) == __alignof__(int));
++static_assert(offsetof(atomic_t, counter) == 0);
+ static_assert(offsetof(struct filename, iname) % sizeof(long) == 0);
+ 
+ static inline struct user_namespace *file_mnt_user_ns(struct file *file)
+--- a/kernel/module/version.c
++++ b/kernel/module/version.c
+@@ -5,10 +5,38 @@
+  * Copyright (C) 2008 Rusty Russell
+  */
+ 
++#include <asm/sections.h>
+ #include <linux/module.h>
+ #include <linux/string.h>
+ #include <linux/printk.h>
+ #include "internal.h"
++
++/*
++ * struct filename uses the same field offsets on both sides of the
++ * atomic refcount backport. Kbuild derives both versions from this tree.
++ * A legacy version belongs only to its original M2481 consumer and
++ * built-in provider. Other modules continue to require the ACK version.
++ */
++static u32 filename_version(const char *module, const char *name, u32 current_crc)
++{
++	static const struct {
++		const char *consumer;
++		const char *symbol;
++		u32 ack;
++		u32 flyme;
++	} versions[] = {
++#include "m2481-versions.h"
++	};
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(versions); i++) {
++		if (versions[i].ack == current_crc &&
++		    !strcmp(versions[i].symbol, name) &&
++		    !strcmp(versions[i].consumer, module))
++			return versions[i].flyme;
++	}
++	return current_crc;
++}
+ 
+ int check_version(const struct load_info *info,
+ 		  const char *symname,
+@@ -39,6 +67,8 @@
+ 			continue;
+ 
+ 		crcval = *crc;
++		if (versions[i].crc != crcval && is_kernel_rodata((unsigned long)crc))
++			crcval = filename_version(mod->name, symname, crcval);
+ 		if (versions[i].crc == crcval)
+ 			return 1;
+ 		pr_debug("Found checksum %X vs module %lX\n",
