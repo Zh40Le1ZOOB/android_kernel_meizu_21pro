@@ -323,18 +323,33 @@
  		if (tier < 0)
  			tier = get_tier_idx(lruvec, type);
  
-@@ -5242,6 +5265,10 @@
+@@ -5242,6 +5265,25 @@
  	unsigned long scanned = 0;
  	unsigned long nr_to_reclaim = get_nr_to_reclaim(sc);
  	int swappiness = get_swappiness(lruvec, sc);
++	int original_swappiness = swappiness;
 +
 +	trace_android_vh_tune_swappiness(&swappiness);
 +	trace_android_vh_smartzram_tune_swappiness(&swappiness);
 +	swappiness = clamp(swappiness, 0, 200);
++
++	/* Tuning cannot make swap available to an ineligible lruvec. */
++	if (!original_swappiness)
++		swappiness = 0;
++
++	/*
++	 * Flyme prefers file reclaim for ordinary allocating tasks. If every
++	 * prior priority made no progress, let the last global direct pass
++	 * consider anonymous pages under the original swap policy.
++	 */
++	if (!swappiness && !sc->priority && !sc->nr_reclaimed &&
++	    !current_is_kswapd() && !sc->proactive && !sc->target_mem_cgroup &&
++	    (sc->gfp_mask & __GFP_IO))
++		swappiness = original_swappiness;
  
  	/* clean file folios are more likely to exist */
  	if (swappiness && !(sc->gfp_mask & __GFP_IO))
-@@ -5280,6 +5307,12 @@
+@@ -5280,6 +5322,12 @@
  	int seg = lru_gen_memcg_seg(lruvec);
  	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
  	struct pglist_data *pgdat = lruvec_pgdat(lruvec);
@@ -347,7 +362,7 @@
  
  	/* see the comment on MEMCG_NR_GENS */
  	if (!lruvec_is_sizable(lruvec, sc))
-@@ -7704,6 +7737,8 @@
+@@ -7704,6 +7752,8 @@
  						alloc_order);
  		reclaim_order = balance_pgdat(pgdat, alloc_order,
  						highest_zoneidx);
@@ -356,7 +371,7 @@
  		if (reclaim_order < alloc_order)
  			goto kswapd_try_sleep;
  	}
-@@ -8102,3 +8137,12 @@
+@@ -8102,3 +8152,12 @@
  	}
  }
  EXPORT_SYMBOL_GPL(check_move_unevictable_folios);
