@@ -1,0 +1,18 @@
+--- a/kernel/bpf/btf.c
++++ b/kernel/bpf/btf.c
+@@ -4987,6 +4987,15 @@
+ 			t = btf_type_by_id(btf, cur_id);
+ 			if (!t)
+ 				return -EINVAL;
++			/*
++			 * Split BTF can resolve a stale base ID to a declaration
++			 * instead of a type. A FUNC_PROTO is valid, a FUNC is not.
++			 */
++			if (btf->base_btf && (btf_type_is_func(t) ||
++					      btf_type_is_resolve_source_only(t))) {
++				btf_verifier_log(env, "Invalid modifier target %u", cur_id);
++				return -EINVAL;
++			}
+ 		}
+ 		good_id = i;
+ 	}
