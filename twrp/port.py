@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""M2481 recovery configuration shared by source builds and ramdisk builds."""
+"""M2481 recovery configuration for the TWRP Android source tree."""
 
 from pathlib import Path
 import hashlib
@@ -108,9 +108,8 @@ def overlay(init):
     }
 
 
-def prepare(tree, dist):
+def prepare(tree):
     """Apply to a fresh checkout of the pinned upstream device tree in an AOSP tree."""
-    kernel(dist)
     device = tree / "device/meizu/m2481"
     init = tree / "bootable/recovery/etc/init.rc"
     require(
@@ -120,11 +119,14 @@ def prepare(tree, dist):
     patch = overlay(init.read_bytes())
     check_files(patch)
     shutil.copytree(DEVICE, device, dirs_exist_ok=True)
-    (device / "prebuilt/kernel").unlink(missing_ok=True)
-    (device / "prebuilt").mkdir(exist_ok=True)
-    shutil.copyfile(dist / "Image", device / "prebuilt/Image")
     init.write_bytes(patch[INIT])
+    for path in device.rglob("*"):
+        if ".git" in path.parts or path.is_dir():
+            continue
+        require(not path.is_symlink(), f"unexpected symlink: {path}")
+        text = path.read_text(encoding="utf-8")
+        require("\x00" not in text, f"binary input: {path}")
 
 
 if __name__ == "__main__":
-    prepare(Path(sys.argv[1]), Path(sys.argv[2]))
+    prepare(Path(sys.argv[1]))

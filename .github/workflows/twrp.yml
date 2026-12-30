@@ -2,85 +2,65 @@ name: M2481 TWRP
 on:
   workflow_call:
   workflow_dispatch:
-    inputs:
-      kernel_run:
-        description: Successful device kernel workflow run ID
-        required: true
-        type: string
 permissions:
   contents: read
 jobs:
   build:
-    name: Build TWRP
+    name: Compile TWRP
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: read
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        if: inputs.kernel_run == ''
+      - name: Reserve space for the Android source tree
+        uses: jlumbroso/free-disk-space@cf1e78c50ca91e757bab3edc229027eebfc07871
         with:
-          name: kernel-${{ github.run_number }}
-          path: dist/device
-      - name: Select a completed kernel run for a manual rebuild
-        if: inputs.kernel_run != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.kernel_run }}
+          swap-storage: false
+          docker-images: false
+          large-packages: false
+          preinstalled-runtimes: false
+          tool-cache: true
+      - name: Set up Android build tools
         run: |
-          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/build.json"
-          jq -e '.path==".github/workflows/kernel.yml" and .conclusion=="success" and .head_sha==env.GITHUB_SHA and .head_branch=="main" and (.event=="push" or .event=="workflow_dispatch")' "$RUNNER_TEMP/build.json"
-          n=$(jq -r .run_number "$RUNNER_TEMP/build.json")
-          gh run download "$RUN_ID" -n "kernel-$n" -D dist/device
-          sha256sum --quiet -c dist/device/source-inputs.sha256
-      - uses: ./.github/actions/m2481-recovery
-      - name: Assemble recovery
-        run: |
-          test "$GITHUB_SHA" = "$(cat dist/device/source-commit)"
-          test "$(git rev-parse HEAD:common)" = "$(cat dist/device/ack-commit)"
-          .venv/bin/python twrp/repack.py base.img dist/device avbtool.py result
-          cp dist/device/{kernel.release,source-commit,ack-commit,Image.sha256} result/
-          git rev-parse HEAD > result/recovery-commit
+          sudo apt-get update -qq
+          sudo apt-get install -y repo libncurses-dev libxml2-utils xsltproc lz4
+          git config --global user.name "M2481 builder"
+          git config --global user.email "builder@localhost"
+          mkdir result
+          df -h .
+      - name: Sync TWRP and prepare the Meizu device
+        run: bash twrp/sync.sh "$RUNNER_TEMP/android"
+      - name: Compile recoveryimage
+        run: bash twrp/build.sh "$RUNNER_TEMP/android"
       - uses: actions/upload-artifact@v4
         with:
           name: m2481-twrp-${{ github.run_id }}
           path: result/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: inputs.kernel_run != ''
-        with:
-          name: kernel-${{ github.run_number }}
-          path: dist/device/
           if-no-files-found: error
 
   check:
     name: Check TWRP
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: kernel-${{ github.run_number }}
-          path: dist/device
-      - uses: actions/download-artifact@v4
-        with:
           name: m2481-twrp-${{ github.run_id }}
           path: result
-      - uses: ./.github/actions/m2481-recovery
-      - name: Verify recovery and kernel pairing
+      - name: Verify ramdisk contents and AVB footer
         shell: bash
         run: |
           (cd result && sha256sum -c SHA256SUMS)
+          test "$GITHUB_SHA" = "$(cat result/recovery-commit)"
+          curl --retry 4 -fsSL 'https://android.googlesource.com/platform/external/avb/+/refs/tags/android-16.0.0_r1/avbtool.py?format=TEXT' | base64 -d > avbtool.py
+          echo 'e5a664a38db623da00f080219bc0ee60a640a9dc4a872803616fae4938ac749b  avbtool.py' | sha256sum -c -
           python3 avbtool.py verify_image --image result/recovery.img
           python3 avbtool.py info_image --image result/recovery.img > avb.txt
-          .venv/bin/python twrp/verify.py base.img result/recovery.img --dist dist/device | tee contents.txt
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: lz4==4.4.5
+          .venv/bin/python twrp/verify.py result/recovery.img | tee contents.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

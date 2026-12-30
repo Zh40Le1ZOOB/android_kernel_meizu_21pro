@@ -1,67 +1,80 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Check a recovery candidate against the original image and the device overlay."""
+"""Check the kernel-less Android v4 recovery and the M2481 overlay."""
 
-import argparse
-import json
 from pathlib import Path
+import struct
+import sys
 
-from port import FSTAB, INIT, USB, check_files, kernel, overlay, require, sha
-from repack import BASE, entries, unpack
+import lz4.block
+from port import DEVICE, FSTAB, INIT, USB, check_files, require, sha
 
-
-def inventory(image):
-    raw = unpack(image)
-    result, config = {}, {}
-    for name, i, start, size, _ in entries(raw):
-        require(name not in result, "duplicate entry: " + name)
-        data = bytes(raw[start : start + size])
-        # The filesize field is the only mutable part of each newc header.
-        result[name] = (raw[i : i + 54] + raw[i + 62 : start], sha(data))
-        if name in (INIT, USB, FSTAB):
-            config[name] = data
-    return result, config
+SIZE = 104857600
+MAGIC = bytes.fromhex("02214c18")
+BLOCK = 8 * 1024 * 1024
 
 
-def verify(base, candidate):
-    original = base.read_bytes()
-    require(sha(original) == BASE, "unexpected upstream recovery")
-    rebuilt = candidate.read_bytes()
+def decompress(buf):
+    require(buf.startswith(MAGIC), "legacy LZ4 required")
+    pos, raw = 4, bytearray()
+    while pos < len(buf):
+        (size,) = struct.unpack_from("<I", buf, pos)
+        pos += 4
+        require(0 < size <= BLOCK + 65536 and pos + size <= len(buf), "bad LZ4 length")
+        raw += lz4.block.decompress(buf[pos : pos + size], uncompressed_size=BLOCK)
+        require(len(raw) <= 320 * 1024 * 1024, "oversized ramdisk")
+        pos += size
+    return raw
+
+
+def entries(raw):
+    i = 0
+    while i < len(raw):
+        header = raw[i : i + 110]
+        require(header[:6] == b"070701", "unexpected CPIO magic")
+        size, namesz = int(header[54:62], 16), int(header[94:102], 16)
+        start = (i + 110 + namesz + 3) & ~3
+        end = (start + size + 3) & ~3
+        require(namesz > 1 and end <= len(raw) and not raw[i + 109 + namesz], "bad entry")
+        name = raw[i + 110 : i + 109 + namesz].decode("utf-8")
+        yield name, i, start, size, end
+        i = end
+        if name == "TRAILER!!!":
+            require(not any(raw[i:]), "unexpected trailing archive")
+            return
+    raise ValueError("missing trailer")
+
+
+def unpack(image):
     require(
-        original[:12] == rebuilt[:12] and original[16:4096] == rebuilt[16:4096],
-        "v4 header changed outside ramdisk_size",
+        len(image) == SIZE and image[:8] == b"ANDROID!" and image[-64:-60] == b"AVBf",
+        "bad partition or AVB footer",
     )
-    before, old = inventory(original)
-    after, new = inventory(rebuilt)
-    require(list(before) == list(after), "entry list or order changed")
-    require(new == overlay(old[INIT]), "unexpected configuration")
-    check_files(new)
-    for key in ("fileencryption=", "keydirectory=", "metadata_encryption="):
+    ksize, rsize, _, hsize = struct.unpack_from("<4I", image, 8)
+    require(
+        ksize == 0
+        and hsize == 1584
+        and struct.unpack_from("<I", image, 40)[0] == 4
+        and not any(image[1580:1584]),
+        "expected kernel-less v4 recovery",
+    )
+    return decompress(image[4096 : 4096 + rsize])
 
-        def option(buf):
-            return [x for x in buf.decode().replace(",", " ").split() if x.startswith(key)]
 
-        require(
-            option(new[FSTAB]) == option(old[FSTAB]) and len(option(new[FSTAB])) == 1,
-            "encryption option changed: " + key,
-        )
-    require(len(before) == 3918, "unexpected file count")
-    for name in before:
-        require(before[name][0] == after[name][0], "metadata changed: " + name)
-        if name not in new:
-            require(before[name] == after[name], "unexpected change: " + name)
-    print(len(before), "entries and metadata verified. Overlay:", sorted(new))
-    print("SHA-256:", sha(rebuilt))
+def verify(candidate):
+    image = candidate.read_bytes()
+    raw = unpack(image)
+    files = {}
+    for name, _, start, size, _ in entries(raw):
+        require(name not in files, "duplicate entry: " + name)
+        files[name] = bytes(raw[start : start + size])
+    require(files.get("system/bin/recovery", b"").startswith(b"\x7fELF"), "missing recovery")
+    require(files.get(USB) == (DEVICE / "recovery/root" / USB).read_bytes(), "wrong USB config")
+    require(files.get(FSTAB) == (DEVICE / "recovery.fstab").read_bytes(), "wrong fstab")
+    require(b"mount pstore pstore" in files[INIT], "missing pstore")
+    check_files(files)
+    print("Verified", len(files), "entries, SHA-256", sha(image))
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("base", type=Path)
-    parser.add_argument("candidate", type=Path)
-    parser.add_argument("--dist", type=Path)
-    args = parser.parse_args()
-    if args.dist:
-        pair = json.loads(args.candidate.with_name("pair.json").read_text())
-        require(pair["kernel"] == kernel(args.dist), "mismatched kernel")
-        require(pair["recovery"] == sha(args.candidate.read_bytes()), "mismatched recovery")
-    verify(args.base, args.candidate)
+    verify(Path(sys.argv[1]))

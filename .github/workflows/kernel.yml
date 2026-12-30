@@ -71,5 +71,24 @@ jobs:
           if-no-files-found: ignore
 
   recovery:
-    needs: build
     uses: ./.github/workflows/twrp.yml
+
+  pair:
+    name: Check kernel and recovery pairing
+    needs: [check, recovery]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernel-${{ github.run_number }}
+          path: dist/device
+      - uses: actions/download-artifact@v4
+        with:
+          name: m2481-twrp-${{ github.run_id }}
+          path: result
+      - run: python3 twrp/pair.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pair-${{ github.run_number }}
+          path: pair.json
