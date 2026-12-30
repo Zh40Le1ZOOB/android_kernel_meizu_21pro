@@ -1,0 +1,14 @@
+name: Prepare recovery inputs
+description: Fetch the pinned M2481 ramdisk and Android AVB tools.
+runs:
+  using: composite
+  steps:
+    - name: Fetch pinned recovery and Android AVB tool
+      shell: bash
+      run: |
+        set -euo pipefail
+        curl --retry 4 -fsSL https://github.com/adontoo/device_meizu_m2481-TWRP/releases/download/2026-08-07-31223316949/TWRP-3.7.1-16--2026-08-07.img -o base.img
+        curl --retry 4 -fsSL 'https://android.googlesource.com/platform/external/avb/+/refs/tags/android-16.0.0_r1/avbtool.py?format=TEXT' | base64 -d > avbtool.py
+        echo 'e5a664a38db623da00f080219bc0ee60a640a9dc4a872803616fae4938ac749b  avbtool.py' | sha256sum -c -
+        python3 -m venv .venv
+        .venv/bin/pip install --only-binary=:all: lz4==4.4.5

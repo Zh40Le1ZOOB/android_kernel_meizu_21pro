@@ -1,0 +1,90 @@
+name: M2481 TWRP
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      kernel_run:
+        description: Successful device kernel workflow run ID
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build TWRP
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: inputs.kernel_run == ''
+        with:
+          name: kernel-${{ github.run_number }}
+          path: dist/device
+      - name: Select a completed kernel run for a manual rebuild
+        if: inputs.kernel_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.kernel_run }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/build.json"
+          jq -e '.path==".github/workflows/kernel.yml" and .conclusion=="success" and .head_sha==env.GITHUB_SHA and .head_branch=="main" and (.event=="push" or .event=="workflow_dispatch")' "$RUNNER_TEMP/build.json"
+          n=$(jq -r .run_number "$RUNNER_TEMP/build.json")
+          gh run download "$RUN_ID" -n "kernel-$n" -D dist/device
+          sha256sum --quiet -c dist/device/source-inputs.sha256
+      - uses: ./.github/actions/m2481-recovery
+      - name: Assemble recovery
+        run: |
+          test "$GITHUB_SHA" = "$(cat dist/device/source-commit)"
+          test "$(git rev-parse HEAD:common)" = "$(cat dist/device/ack-commit)"
+          .venv/bin/python twrp/repack.py base.img dist/device avbtool.py result
+          cp dist/device/{kernel.release,source-commit,ack-commit,Image.sha256} result/
+          git rev-parse HEAD > result/recovery-commit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m2481-twrp-${{ github.run_id }}
+          path: result/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: inputs.kernel_run != ''
+        with:
+          name: kernel-${{ github.run_number }}
+          path: dist/device/
+          if-no-files-found: error
+
+  check:
+    name: Check TWRP
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernel-${{ github.run_number }}
+          path: dist/device
+      - uses: actions/download-artifact@v4
+        with:
+          name: m2481-twrp-${{ github.run_id }}
+          path: result
+      - uses: ./.github/actions/m2481-recovery
+      - name: Verify recovery and kernel pairing
+        shell: bash
+        run: |
+          (cd result && sha256sum -c SHA256SUMS)
+          python3 avbtool.py verify_image --image result/recovery.img
+          python3 avbtool.py info_image --image result/recovery.img > avb.txt
+          .venv/bin/python twrp/verify.py base.img result/recovery.img --dist dist/device | tee contents.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: twrp-checks-${{ github.run_id }}
+          path: |
+            avb.txt
+            contents.txt
