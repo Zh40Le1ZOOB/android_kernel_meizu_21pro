@@ -1,0 +1,19 @@
+name: kernel
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v32
+      - run: nix build --no-update-lock-file -L --cores 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kernel-${{ github.run_number }}
+          path: result/
+          if-no-files-found: error
