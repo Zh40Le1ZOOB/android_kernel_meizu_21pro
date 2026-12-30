@@ -1,0 +1,70 @@
+--- a/drivers/interconnect/core.c
++++ b/drivers/interconnect/core.c
+@@ -422,6 +422,46 @@
+ }
+ EXPORT_SYMBOL_GPL(devm_of_icc_get);
+ 
++/*
++ * Some Pineapple DTs point usb-ipa at CNOC_CFG. The IPA controller
++ * describes the same destination on CNOC_MAIN. Only retry a missing
++ * endpoint when both consumers agree on its global ID.
++ */
++static struct icc_node_data *
++icc_retry_usb_ipa(struct device_node *np, int idx, const struct of_phandle_args *dst)
++{
++	struct icc_node_data *data = ERR_PTR(-EINVAL);
++	struct of_phandle_args peer;
++	struct device_node *ipa;
++	int path, ret = -EINVAL;
++
++	if (dst->args_count != 1 ||
++	    !of_device_is_compatible(dst->np, "qcom,pineapple-cnoc_cfg") ||
++	    !of_device_is_compatible(np, "qcom,dwc-usb3-msm") ||
++	    of_property_match_string(np, "interconnect-names", "usb-ipa") != idx)
++		return data;
++
++	ipa = of_find_compatible_node(NULL, NULL, "qcom,ipa");
++	if (!ipa)
++		return data;
++
++	path = of_property_match_string(ipa, "interconnect-names", "appss_to_ipa");
++	if (path >= 0 && of_device_is_available(ipa))
++		ret = of_parse_phandle_with_args(ipa, "interconnects",
++						 "#interconnect-cells", path * 2 + 1,
++						 &peer);
++	of_node_put(ipa);
++	if (ret)
++		return data;
++
++	if (peer.args_count == 1 && peer.args[0] == dst->args[0] &&
++	    of_device_is_compatible(peer.np, "qcom,pineapple-cnoc_main"))
++		data = of_icc_get_from_provider(&peer);
++	of_node_put(peer.np);
++
++	return data;
++}
++
+ /**
+  * of_icc_get_by_index() - get a path handle from a DT node based on index
+  * @dev: device pointer for the consumer device
+@@ -476,16 +516,18 @@
+ 	if (ret)
+ 		return ERR_PTR(ret);
+ 
+-	of_node_put(dst_args.np);
+-
+ 	src_data = of_icc_get_from_provider(&src_args);
+ 
+ 	if (IS_ERR(src_data)) {
++		of_node_put(dst_args.np);
+ 		dev_err_probe(dev, PTR_ERR(src_data), "error finding src node\n");
+ 		return ERR_CAST(src_data);
+ 	}
+ 
+ 	dst_data = of_icc_get_from_provider(&dst_args);
++	if (dst_data == ERR_PTR(-EINVAL))
++		dst_data = icc_retry_usb_ipa(np, idx, &dst_args);
++	of_node_put(dst_args.np);
+ 
+ 	if (IS_ERR(dst_data)) {
+ 		dev_err_probe(dev, PTR_ERR(dst_data), "error finding dst node\n");
