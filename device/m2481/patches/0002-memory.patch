@@ -50,27 +50,25 @@
  struct mm_struct;
 --- a/include/linux/mm_inline.h
 +++ b/include/linux/mm_inline.h
-@@ -217,6 +217,9 @@
- 	VM_WARN_ON_ONCE(lru_gen_is_active(lruvec, old_gen) && !lru_gen_is_active(lruvec, new_gen));
- }
+@@ -8,6 +8,7 @@
+ #include <linux/string.h>
+ #include <linux/userfaultfd_k.h>
+ #include <linux/swapops.h>
++#include <trace/hooks/mm.h>
  
-+void mz_adjust_lru_seq(int type, struct lru_gen_folio *lrugen,
-+		       struct lruvec *lruvec, unsigned long *seq);
-+
- static inline bool lru_gen_add_folio(struct lruvec *lruvec, struct folio *folio, bool reclaiming)
- {
- 	unsigned long seq;
-@@ -248,6 +251,7 @@
+ /**
+  * folio_is_file_lru - Should the folio be on a file LRU or anon LRU?
+@@ -248,6 +249,7 @@
  	else
  		seq = lrugen->min_seq[type];
  
-+	mz_adjust_lru_seq(type, lrugen, lruvec, &seq);
++	trace_android_vh_memcg_protect_lru_gen_add_folio(type, lrugen, lruvec, &seq);
  	gen = lru_gen_from_seq(seq);
  	flags = (gen + 1UL) << LRU_GEN_PGOFF;
  	/* see the comment on MIN_NR_GENS about PG_active */
 --- a/include/trace/hooks/mm.h
 +++ b/include/trace/hooks/mm.h
-@@ -123,6 +123,58 @@
+@@ -123,6 +123,59 @@
  	TP_PROTO(struct cgroup_subsys_state *css, struct mem_cgroup *memcg),
  	TP_ARGS(css, memcg));
  
@@ -121,7 +119,8 @@
 +	TP_PROTO(struct lruvec *lruvec, int type, bool *skip),
 +	TP_ARGS(lruvec, type, skip));
 +DECLARE_HOOK(android_vh_vmscan_kswapd_done,
-+	TP_PROTO(int node_id, unsigned int highest_zoneidx, unsigned int alloc_order, unsigned int reclaim_order),
++	TP_PROTO(int node_id, unsigned int highest_zoneidx,
++		 unsigned int alloc_order, unsigned int reclaim_order),
 +	TP_ARGS(node_id, highest_zoneidx, alloc_order, reclaim_order));
 +DECLARE_HOOK(android_vh_memcg_protect_lru_gen_add_folio,
 +	TP_PROTO(int type, struct lru_gen_folio *lrugen, struct lruvec *lruvec, unsigned long *seq),
@@ -131,15 +130,15 @@
  /* This part must be outside protection */
 --- a/mm/filemap.c
 +++ b/mm/filemap.c
-@@ -49,6 +49,8 @@
+@@ -47,6 +47,8 @@
+ #include <asm/tlbflush.h>
+ #include "internal.h"
  
++#include <trace/hooks/mm.h>
++
  #define CREATE_TRACE_POINTS
  #include <trace/events/filemap.h>
-+#undef CREATE_TRACE_POINTS
-+#include <trace/hooks/mm.h>
  
- /*
-  * FIXME: remove all knowledge of the buffer layer from the core VM
 @@ -3051,6 +3053,8 @@
  	ra->start = max_t(long, 0, vmf->pgoff - ra->ra_pages / 2);
  	ra->size = ra->ra_pages;
@@ -193,10 +192,11 @@
  	return page;
  }
  
-@@ -8839,6 +8844,10 @@
+@@ -8838,7 +8843,10 @@
+ 	unsigned long lowmem_pages = 0;
  	struct zone *zone;
  	unsigned long flags;
- 
+-
 +	int scale = watermark_scale_factor;
 +
 +	trace_android_vh_watermark_scale_factor(&scale);
@@ -204,7 +204,7 @@
  	/* Calculate total number of !ZONE_HIGHMEM pages */
  	for_each_zone(zone) {
  		if (!is_highmem(zone))
-@@ -8846,7 +8855,8 @@
+@@ -8846,7 +8854,8 @@
  	}
  
  	for_each_zone(zone) {
@@ -214,7 +214,7 @@
  
  		spin_lock_irqsave(&zone->lock, flags);
  		tmp = (u64)pages_min * zone_managed_pages(zone);
-@@ -8881,11 +8891,22 @@
+@@ -8881,11 +8890,22 @@
  		 */
  		tmp = max_t(u64, tmp >> 2,
  			    mult_frac(zone_managed_pages(zone),
@@ -280,20 +280,17 @@
  
  struct scan_control {
  	/* How many pages shrink_list() should reclaim */
-@@ -1039,6 +1040,12 @@
+@@ -1039,6 +1040,9 @@
  	cond_resched();
  	return freed;
  }
-+/*
-+ * M2481 resolves this local function by name for an indirect call from
-+ * its slab reclaim worker. Keep its address visible to the compiler so
-+ * Clang emits the KCFI type information even without a C pointer user.
-+ */
++
++/* The Flyme reclaim worker calls this by address and requires KCFI metadata. */
 +__ADDRESSABLE(shrink_slab);
  
  static void drop_slab_node(int nid)
  {
-@@ -3015,6 +3022,13 @@
+@@ -3015,6 +3019,13 @@
  	fraction[1] = fp;
  	denominator = ap + fp;
  out:
@@ -307,7 +304,7 @@
  	for_each_evictable_lru(lru) {
  		int file = is_file_lru(lru);
  		unsigned long lruvec_size;
-@@ -4792,6 +4806,7 @@
+@@ -4792,6 +4803,7 @@
  static bool sort_folio(struct lruvec *lruvec, struct folio *folio, int tier_idx)
  {
  	bool success;
@@ -315,7 +312,7 @@
  	int gen = folio_lru_gen(folio);
  	int type = folio_is_file_lru(folio);
  	int zone = folio_zonenum(folio);
-@@ -4844,6 +4859,14 @@
+@@ -4844,6 +4856,14 @@
  	    (type == LRU_GEN_FILE && folio_test_dirty(folio))) {
  		gen = folio_inc_gen(lruvec, folio, true);
  		list_move(&folio->lru, &lrugen->folios[gen][type][zone]);
@@ -330,7 +327,7 @@
  		return true;
  	}
  
-@@ -5242,6 +5265,22 @@
+@@ -5242,6 +5262,22 @@
  	unsigned long scanned = 0;
  	unsigned long nr_to_reclaim = get_nr_to_reclaim(sc);
  	int swappiness = get_swappiness(lruvec, sc);
@@ -353,7 +350,7 @@
  
  	/* clean file folios are more likely to exist */
  	if (swappiness && !(sc->gfp_mask & __GFP_IO))
-@@ -5280,6 +5319,12 @@
+@@ -5280,6 +5316,12 @@
  	int seg = lru_gen_memcg_seg(lruvec);
  	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
  	struct pglist_data *pgdat = lruvec_pgdat(lruvec);
@@ -366,7 +363,7 @@
  
  	/* see the comment on MEMCG_NR_GENS */
  	if (!lruvec_is_sizable(lruvec, sc))
-@@ -7704,6 +7749,8 @@
+@@ -7704,6 +7746,8 @@
  						alloc_order);
  		reclaim_order = balance_pgdat(pgdat, alloc_order,
  						highest_zoneidx);
@@ -375,22 +372,16 @@
  		if (reclaim_order < alloc_order)
  			goto kswapd_try_sleep;
  	}
-@@ -8102,3 +8149,12 @@
+@@ -8102,3 +8146,5 @@
  	}
  }
  EXPORT_SYMBOL_GPL(check_move_unevictable_folios);
 +EXPORT_SYMBOL_GPL(reclaim_pages);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(mm_vmscan_kswapd_wake);
-+#ifdef CONFIG_LRU_GEN
-+void mz_adjust_lru_seq(int type, struct lru_gen_folio *lrugen,
-+		       struct lruvec *lruvec, unsigned long *seq)
-+{
-+	trace_android_vh_memcg_protect_lru_gen_add_folio(type, lrugen, lruvec, seq);
-+}
-+#endif
 --- a/mm/vmstat.c
 +++ b/mm/vmstat.c
-@@ -30,6 +30,7 @@
+@@ -29,8 +29,9 @@
+ #include <linux/page_ext.h>
  #include <linux/page_owner.h>
  
  #include "internal.h"
@@ -398,7 +389,9 @@
  
  #ifdef CONFIG_NUMA
  int sysctl_vm_numa_stat = ENABLE_NUMA_STAT;
-@@ -1117,6 +1118,7 @@
+ 
+@@ -1116,8 +1117,9 @@
+ {
  	struct contig_page_info info;
  
  	fill_contig_page_info(zone, order, &info);
@@ -406,3 +399,4 @@
  	if (info.free_pages == 0)
  		return 0;
  
+ 	return div_u64((info.free_pages -
