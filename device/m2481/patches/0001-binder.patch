@@ -1,0 +1,91 @@
+--- a/drivers/android/binder.c
++++ b/drivers/android/binder.c
+@@ -122,6 +122,8 @@
+ module_param_named(devices, binder_devices_param, charp, 0444);
+ 
+ static DECLARE_WAIT_QUEUE_HEAD(binder_user_error_wait);
++int (*wait_spam_info)(void __user *ubuf);
++EXPORT_SYMBOL_GPL(wait_spam_info);
+ static int binder_stop_on_user_error;
+ 
+ static int binder_set_stop_on_user_error(const char *val,
+@@ -3889,6 +3891,8 @@
+ err_copy_data_failed:
+ 	binder_cleanup_deferred_txn_lists(&sgc_head, &pf_head);
+ 	binder_free_txn_fixups(t);
++	/* Only transactions with an allocated buffer reached the OEM hook. */
++	trace_android_vh_free_oem_binder_struct(t);
+ 	trace_binder_transaction_failed_buffer_release(t->buffer);
+ 	binder_transaction_buffer_release(target_proc, NULL, t->buffer,
+ 					  buffer_offset, true);
+@@ -5562,6 +5566,19 @@
+ 	return 0;
+ }
+ 
++static int binder_vendor_ioctl(unsigned int cmd, void __user *arg)
++{
++	int (*handler)(void __user *);
++	int handled = 0;
++
++	trace_android_vh_binder_ioctl(cmd, &handled);
++	if (handled != 1)
++		return -EINVAL;
++
++	handler = READ_ONCE(wait_spam_info);
++	return handler ? handler(arg) : -EINVAL;
++}
++
+ static long binder_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+ {
+ 	int ret;
+@@ -5776,7 +5793,7 @@
+ 			goto err;
+ 		break;
+ 	default:
+-		ret = -EINVAL;
++		ret = binder_vendor_ioctl(cmd, ubuf);
+ 		goto err;
+ 	}
+ 	ret = 0;
+--- a/drivers/android/binder_alloc.c
++++ b/drivers/android/binder_alloc.c
+@@ -360,6 +360,7 @@
+ 			     "%d: pid %d spamming oneway? %zd buffers allocated for a total size of %zd\n",
+ 			      alloc->pid, pid, num_buffers, total_alloc_size);
+ 		if (!alloc->oneway_spam_detected) {
++			trace_android_vh_binder_alloc(alloc, pid);
+ 			alloc->oneway_spam_detected = true;
+ 			return true;
+ 		}
+--- a/drivers/android/vendor_hooks.c
++++ b/drivers/android/vendor_hooks.c
+@@ -79,6 +79,13 @@
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_arch_set_freq_scale);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_is_fpsimd_save);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_transaction_init);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_ioctl);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_alloc);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_alloc_oem_binder_struct);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_transaction_received);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_free_oem_binder_struct);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_special_task);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_free_buf);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_priority_skip);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_set_priority);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_binder_restore_priority);
+--- a/include/trace/hooks/binder.h
++++ b/include/trace/hooks/binder.h
+@@ -118,6 +118,13 @@
+ 		struct binder_buffer *buffer),
+ 	TP_ARGS(proc, thread, buffer));
+ 
++struct binder_alloc;
++DECLARE_HOOK(android_vh_binder_ioctl,
++	TP_PROTO(unsigned int cmd, int *ret),
++	TP_ARGS(cmd, ret));
++DECLARE_HOOK(android_vh_binder_alloc,
++	TP_PROTO(struct binder_alloc *alloc, int pid),
++	TP_ARGS(alloc, pid));
+ #endif /* _TRACE_HOOK_BINDER_H */
+ /* This part must be outside protection */
+ #include <trace/define_trace.h>
