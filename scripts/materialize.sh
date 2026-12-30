@@ -26,6 +26,13 @@ prepare_m2481() (
         git -C "$src" apply "$@" "$file"
     }
 
+    # Fall back to arm64 cache discovery for incomplete firmware data.
+    # ACK has a different trailing comment after the first patch.
+    backport torvalds/linux 6539cffa94957241c096099a57d05fa4d8c7db8a \
+        b550059bb68a900ff277b15599ee9bdb31baf9c73eff2b0eba1a71df01dc7c2e -C1
+    backport torvalds/linux c931680cfa958c8fe9ace31a1dbeefff75597d54 \
+        5939fe07aeab8d841df93a0b38175f25e3062078d0cbb7bf9d71981e97e2f097
+
     # Keep Flyme atomic filename references on the ACK base.
     backport gregkh/linux f7e65c03d5bff682b9266b37345b861a808024cb \
         952f59730dcced1251395c130c7221b0f5f8a412ed223b0b4ae2bbe9e276ca93
