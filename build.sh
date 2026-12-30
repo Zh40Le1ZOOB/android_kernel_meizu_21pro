@@ -40,8 +40,33 @@ mapfile -t goals < <(printf '%s\n' "$MAKE_GOALS" | sed '/^$/d')
 export KBUILD_BUILD_USER=build-user KBUILD_BUILD_HOST=build-host
 kmake() { make -C "$src" O="$obj" -j"$(nproc)" "$@"; }
 
-: > "$src/.scmversion"
+device=device/m2481
+abi="$device/abi"
+source scripts/materialize.sh
+prepare_m2481 "$root/$device" "$src" "$work"
+
 kmake "$DEFCONFIG"
+cp "$obj/.config" "$work/gki.config"
+"$src/scripts/kconfig/merge_config.sh" -m -O "$obj" "$work/gki.config" "$device/meizu.config"
+kmake olddefconfig
+"$src/scripts/diffconfig" "$work/gki.config" "$obj/.config" | tee "$dist/diffconfig"
+
+# Use unmodified Kbuild and genksyms for the native filename declaration.
+# The final build tracks the changed flags and restores the public ACK view.
+units=(
+    block/bdev drivers/dma-buf/dma-buf drivers/gpu/drm/{drm_drv,drm_gem}
+    fs/{anon_inodes,kernfs/dir,kernfs/file,libfs}
+    kernel/{cgroup/cgroup,cgroup/cpuset,resource}
+    mm/{filemap,memcontrol,mmap,shmem,vmscan} net/socket
+)
+kmake KCFLAGS="$KCFLAGS -DM2481_FLYME_FILENAME" "${units[@]/%/.o}"
+for unit in "${units[@]}"; do
+    prefix="$obj/${unit%/*}/.${unit##*/}.o"
+    cp "$prefix.cmd" "$prefix.flyme"
+done
+kmake "${units[@]/%/.o}"
+python3 tools/filename_abi.py "$abi" "$src" "$obj" "${units[@]}" \
+    | tee "$dist/filename-abi.tsv"
 kmake "${goals[@]}"
 cp "$obj"/arch/arm64/boot/Image "$obj"/{System.map,Module.symvers,modules.builtin,.config} "$dist"/
 mv "$dist"/.config "$dist"/kernel.config
