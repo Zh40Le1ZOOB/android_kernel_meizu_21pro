@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+cd "$(dirname "$0")"
+root=$PWD
+if (( $# )); then
+    echo "Usage: $0" >&2
+    exit 2
+fi
+
+work="$root/out/device"
+src="$work/common"
+obj="$work/out"
+dist="$root/dist/device"
+mkdir -p "$obj" "$dist"
+if [[ -e "$src" || -e "$dist/Image" ]]; then
+    echo "Build directory already populated: $work" >&2
+    exit 1
+fi
+mkdir "$src"
+pin=$(git rev-parse HEAD:common)
+if [[ -e common/.git ]] && [[ $(git -C common rev-parse HEAD) == "$pin" ]]; then
+    git -C common archive "$pin" | tar -x -C "$src"
+else
+    url=$(git config -f .gitmodules submodule.common.url)
+    git init -q "$work/upstream"
+    git -C "$work/upstream" fetch --no-tags --depth=1 "$url" "$pin"
+    git -C "$work/upstream" archive "$pin" | tar -x -C "$src"
+fi
+
+# Use ACK's arm64 GKI defaults and Kbuild targets.
+ROOT_DIR=$work
+KERNEL_DIR=common
+KCFLAGS=
+GKI_BUILD_CONFIG_FRAGMENT=
+source "$src/build.config.gki.aarch64"
+export ARCH LLVM KCFLAGS
+export LOCALVERSION="-${BRANCH%-*}-$KMI_GENERATION"
+mapfile -t goals < <(printf '%s\n' "$MAKE_GOALS" | sed '/^$/d')
+export KBUILD_BUILD_USER=build-user KBUILD_BUILD_HOST=build-host
+kmake() { make -C "$src" O="$obj" -j"$(nproc)" "$@"; }
+
+: > "$src/.scmversion"
+kmake "$DEFCONFIG"
+kmake "${goals[@]}"
+cp "$obj"/arch/arm64/boot/Image "$obj"/{System.map,Module.symvers,modules.builtin,.config} "$dist"/
+mv "$dist"/.config "$dist"/kernel.config
+cp "$obj"/include/config/kernel.release "$dist"/
+cat "$dist"/kernel.release
+printf '%s%s\n' "$(make -s -C "$src" kernelversion)" "$LOCALVERSION" > "$dist/expected.release"
+git rev-parse HEAD > "$dist/source-commit"
+git rev-parse HEAD^{tree} > "$dist/source-tree"
+echo "$pin" > "$dist/ack-commit"
+(cd "$dist" && sha256sum Image > Image.sha256)
+kmake modules_install INSTALL_MOD_PATH="$work/install" INSTALL_MOD_STRIP=1 DEPMOD=true
+tar -czf "$dist"/modules.tar.gz -C "$work/install" --exclude=build --exclude=source lib/modules
+
+# Carry the inputs needed for a separate audit of this exact build.
+git ls-files -z -- . ':!common' | xargs -0 sha256sum > "$dist/source-inputs.sha256"
+mkdir -p "$dist/reference"
+find "$src/android" -maxdepth 1 -name 'abi_gki_aarch64*' -type f -exec cp {} "$dist/reference/" \;
+find "$obj" -name 'gki_module_*.h' -exec cp {} "$dist/reference/" \;
