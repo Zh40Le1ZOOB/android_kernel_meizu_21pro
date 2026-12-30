@@ -1,0 +1,70 @@
+name: kernel
+on:
+  workflow_dispatch:
+  push:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build kernel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read toolchain lock
+        run: cat toolchain.env >> "$GITHUB_ENV"
+      - name: Build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libelf-dev libssl-dev bc bison flex dwarves lz4
+      - uses: actions/cache/restore@v4
+        id: android-llvm
+        with:
+          path: ${{ runner.temp }}/clang
+          key: android-linux-clang-${{ env.LLVM_REVISION }}-${{ env.LLVM_VERSION }}
+      - name: Android Clang
+        if: steps.android-llvm.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/clang"
+          url=https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/$LLVM_REVISION/clang-$LLVM_VERSION.tar.gz
+          curl --retry 3 -fsSL "$url" -o "$RUNNER_TEMP/clang.tar.gz"
+          tar -xzf "$RUNNER_TEMP/clang.tar.gz" -C "$RUNNER_TEMP/clang"
+      - uses: actions/cache/save@v4
+        if: steps.android-llvm.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/clang
+          key: android-linux-clang-${{ env.LLVM_REVISION }}-${{ env.LLVM_VERSION }}
+      - name: Verify toolchain
+        run: |
+          "$RUNNER_TEMP/clang/bin/clang" --version | grep -F "$LLVM_VERSION"
+          echo "$RUNNER_TEMP/clang/bin" >> "$GITHUB_PATH"
+      - name: Compile arm64 GKI
+        run: bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel-${{ github.run_number }}
+          path: dist/device/
+          if-no-files-found: error
+
+  check:
+    name: Check kernel
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernel-${{ github.run_number }}
+          path: dist/device
+      - name: Check the compiled artifacts
+        run: bash scripts/check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: checks-${{ github.run_number }}
+          path: |
+            reports/
+          if-no-files-found: ignore
