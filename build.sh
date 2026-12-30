@@ -51,6 +51,22 @@ cp "$obj/.config" "$work/gki.config"
 kmake olddefconfig
 "$src/scripts/diffconfig" "$work/gki.config" "$obj/.config" | tee "$dist/diffconfig"
 
+# Use unmodified Kbuild and genksyms for the native filename declaration.
+# The final build tracks the changed flags and restores the public ACK view.
+units=(
+    block/bdev drivers/dma-buf/dma-buf drivers/gpu/drm/{drm_drv,drm_gem}
+    fs/{anon_inodes,kernfs/dir,kernfs/file,libfs}
+    kernel/{cgroup/cgroup,cgroup/cpuset,resource}
+    mm/{filemap,memcontrol,mmap,shmem,vmscan} net/socket
+)
+kmake KCFLAGS="$KCFLAGS -DM2481_FLYME_FILENAME" "${units[@]/%/.o}"
+for unit in "${units[@]}"; do
+    prefix="$obj/${unit%/*}/.${unit##*/}.o"
+    cp "$prefix.cmd" "$prefix.flyme"
+done
+kmake "${units[@]/%/.o}"
+python3 tools/filename_abi.py "$abi" "$src" "$obj" "${units[@]}" \
+    | tee "$dist/filename-abi.tsv"
 kmake "${goals[@]}"
 cp "$obj"/arch/arm64/boot/Image "$obj"/{System.map,Module.symvers,modules.builtin,.config} "$dist"/
 mv "$dist"/.config "$dist"/kernel.config
