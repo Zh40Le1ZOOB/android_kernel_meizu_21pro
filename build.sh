@@ -40,8 +40,17 @@ mapfile -t goals < <(printf '%s\n' "$MAKE_GOALS" | sed '/^$/d')
 export KBUILD_BUILD_USER=build-user KBUILD_BUILD_HOST=build-host
 kmake() { make -C "$src" O="$obj" -j"$(nproc)" "$@"; }
 
-: > "$src/.scmversion"
+device=device/m2481
+abi="$device/abi"
+source scripts/materialize.sh
+prepare_m2481 "$root/$device" "$src" "$work"
+
 kmake "$DEFCONFIG"
+cp "$obj/.config" "$work/gki.config"
+"$src/scripts/kconfig/merge_config.sh" -m -O "$obj" "$work/gki.config" "$device/meizu.config"
+kmake olddefconfig
+"$src/scripts/diffconfig" "$work/gki.config" "$obj/.config" | tee "$dist/diffconfig"
+
 kmake "${goals[@]}"
 cp "$obj"/arch/arm64/boot/Image "$obj"/{System.map,Module.symvers,modules.builtin,.config} "$dist"/
 mv "$dist"/.config "$dist"/kernel.config

@@ -12,6 +12,8 @@ def reference(android):
     symbols = set()
     base = android / "abi_gki_aarch64"
     for path in [base, *android.glob("abi_gki_aarch64_*")]:
+        if path.name.endswith("_m2481"):
+            continue
         for row in path.read_text().splitlines():
             name = row.partition("#")[0].strip()
             if name and not name.startswith("["):
@@ -36,6 +38,14 @@ def validate_header(symbols, header):
         raise ValueError(
             f"KMI header missing {sorted(missing)[:5]}, malformed {sorted(malformed)[:5]}"
         )
+    abi = Path(__file__).resolve().parents[1] / "device/m2481/abi"
+    stock = {line.split()[0] for line in (abi / "stock.tsv").read_text().splitlines()}
+    if names != symbols | stock:
+        raise ValueError("unexpected generated module policy")
+    protected = header.with_name("gki_module_protected_exports.h")
+    exported = set(re.findall(r'^\s*"([^"]+)",', protected.read_text(), re.M))
+    if not set((abi / "protected.txt").read_text().split()) <= exported:
+        raise ValueError("missing protected WWAN exports")
     print("arm64 names in generated header", len(symbols))
 
 

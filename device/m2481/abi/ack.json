@@ -1,0 +1,26 @@
+{
+  "common": "0a859e781c76f9e1fcfd65f7c2e08d102ec948bc",
+  "release": "6.1.25-android14-11",
+  "kmi_sha256": "ab044299119fad65b18b35c78eae626265474c7ea5b573307d3f6c22ab1da43a",
+  "unavailable": [
+    "__traceiter_android_vh_enable_thermal_genl_check",
+    "__traceiter_android_vh_enable_thermal_power_throttle",
+    "__traceiter_android_vh_free_one_page_bypass",
+    "__traceiter_android_vh_rmqueue_smallest_bypass",
+    "__tracepoint_android_vh_enable_thermal_genl_check",
+    "__tracepoint_android_vh_enable_thermal_power_throttle",
+    "__tracepoint_android_vh_free_one_page_bypass",
+    "__tracepoint_android_vh_rmqueue_smallest_bypass",
+    "cgroup_add_dfl_cftypes",
+    "shrink_active_list",
+    "shrink_inactive_list",
+    "shrink_list",
+    "ttm_tt_unpopulate",
+    "ufshcd_mcq_config_mac",
+    "ufshcd_mcq_make_queues_operational",
+    "ufshcd_mcq_read_cqis"
+  ],
+  "unlisted": {
+    "xhci_vendor_get_ops": "0x52ad791e"
+  }
+}
