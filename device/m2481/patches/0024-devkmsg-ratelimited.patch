@@ -1,0 +1,18 @@
+--- a/kernel/printk/printk.c
++++ b/kernel/printk/printk.c
+@@ -192,6 +192,15 @@
+ 	if (write) {
+ 		if (devkmsg_log & DEVKMSG_LOG_MASK_LOCK)
+ 			return -EINVAL;
++
++		/* Vendor init writes this spelling without a trailing newline. */
++		if (!*ppos && *lenp == sizeof("ratelimited") - 1 &&
++		    !memcmp(buffer, "ratelimited", *lenp)) {
++			strscpy(devkmsg_log_str, "ratelimit", DEVKMSG_STR_MAX_SIZE);
++			devkmsg_log = DEVKMSG_LOG_MASK_DEFAULT;
++			*ppos += *lenp;
++			return 0;
++		}
+ 
+ 		old = devkmsg_log;
+ 		strncpy(old_str, devkmsg_log_str, DEVKMSG_STR_MAX_SIZE);
