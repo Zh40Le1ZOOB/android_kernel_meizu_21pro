@@ -1,0 +1,69 @@
+--- a/drivers/base/core.c
++++ b/drivers/base/core.c
+@@ -727,6 +727,10 @@
+ #define DL_ADD_VALID_FLAGS (DL_MANAGED_LINK_FLAGS | DL_FLAG_STATELESS | \
+ 			    DL_FLAG_PM_RUNTIME | DL_FLAG_RPM_ACTIVE)
+ 
++static struct device_link *__device_link_add(struct device *consumer,
++					     struct device *supplier, u32 flags,
++					     bool *sync_skipped);
++
+ /**
+  * device_link_add - Create a link between two devices.
+  * @consumer: Consumer end of the link.
+@@ -785,6 +789,14 @@
+  */
+ struct device_link *device_link_add(struct device *consumer,
+ 				    struct device *supplier, u32 flags)
++{
++	return __device_link_add(consumer, supplier, flags, NULL);
++}
++EXPORT_SYMBOL_GPL(device_link_add);
++
++static struct device_link *__device_link_add(struct device *consumer,
++					     struct device *supplier, u32 flags,
++					     bool *sync_skipped)
+ {
+ 	struct device_link *link;
+ 
+@@ -834,6 +846,8 @@
+ 	if (flags & DL_FLAG_SYNC_STATE_ONLY &&
+ 	    consumer->links.status != DL_DEV_NO_DRIVER &&
+ 	    consumer->links.status != DL_DEV_PROBING) {
++		if (sync_skipped && consumer->links.status == DL_DEV_DRIVER_BOUND)
++			*sync_skipped = true;
+ 		link = NULL;
+ 		goto out;
+ 	}
+@@ -981,7 +995,6 @@
+ 
+ 	return link;
+ }
+-EXPORT_SYMBOL_GPL(device_link_add);
+ 
+ static void __device_link_del(struct kref *kref)
+ {
+@@ -2053,6 +2066,7 @@
+ 				     struct fwnode_handle *sup_handle,
+ 				     struct fwnode_link *link)
+ {
++	bool sync_skipped = false;
+ 	struct device *sup_dev;
+ 	int ret = 0;
+ 	u32 flags;
+@@ -2118,7 +2132,14 @@
+ 			goto out;
+ 		}
+ 
+-		if (con != sup_dev && !device_link_add(con, sup_dev, flags)) {
++		if (con != sup_dev &&
++		    !__device_link_add(con, sup_dev, flags, &sync_skipped)) {
++			if (sync_skipped) {
++				dev_dbg(con, "Already bound, skipping sync link to %s\n",
++					dev_name(sup_dev));
++				goto out;
++			}
++
+ 			dev_err(con, "Failed to create device link (0x%x) with %s\n",
+ 				flags, dev_name(sup_dev));
+ 			ret = -EINVAL;
