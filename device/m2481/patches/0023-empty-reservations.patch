@@ -1,0 +1,17 @@
+--- a/drivers/of/fdt.c
++++ b/drivers/of/fdt.c
+@@ -523,6 +523,14 @@
+ 		base = dt_mem_next_cell(dt_root_addr_cells, &prop);
+ 		size = dt_mem_next_cell(dt_root_size_cells, &prop);
+ 
++		/* Firmware may leave an unused, untyped placeholder in the DT. */
++		if (first && len == t_len && !base && !size &&
++		    !of_get_flat_dt_prop(node, "size", NULL) &&
++		    !of_get_flat_dt_prop(node, "compatible", NULL)) {
++			pr_info("Reserved memory: empty placeholder '%s'\n", uname);
++			return 0;
++		}
++
+ 		if (size &&
+ 		    early_init_dt_reserve_memory(base, size, nomap) == 0)
+ 			pr_debug("Reserved memory: reserved region for node '%s': base %pa, size %lu MiB\n",
