@@ -1,0 +1,7 @@
+--- a/drivers/base/power/wakeup.c
++++ b/drivers/base/power/wakeup.c
+@@ -1238,3 +1238,4 @@
+ }
+ 
+ postcore_initcall(wakeup_sources_debugfs_init);
++EXPORT_SYMBOL_GPL(pm_system_irq_wakeup);
