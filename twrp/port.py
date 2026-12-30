@@ -101,13 +101,11 @@ def check_files(files):
 
 
 def overlay(init):
-    files = {
+    return {
         INIT: common_init(init),
         USB: (DEVICE / "recovery/root" / USB).read_bytes(),
         FSTAB: (DEVICE / "recovery.fstab").read_bytes(),
     }
-    check_files(files)
-    return files
 
 
 def prepare(tree, dist):
@@ -120,6 +118,7 @@ def prepare(tree, dist):
         "missing M2481 vendor files",
     )
     patch = overlay(init.read_bytes())
+    check_files(patch)
     shutil.copytree(DEVICE, device, dirs_exist_ok=True)
     (device / "prebuilt/kernel").unlink(missing_ok=True)
     (device / "prebuilt").mkdir(exist_ok=True)

@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
-from port import FSTAB, INIT, USB, kernel, overlay, require, sha
+from port import FSTAB, INIT, USB, check_files, kernel, overlay, require, sha
 from repack import BASE, entries, unpack
 
 
@@ -35,6 +35,16 @@ def verify(base, candidate):
     after, new = inventory(rebuilt)
     require(list(before) == list(after), "entry list or order changed")
     require(new == overlay(old[INIT]), "unexpected configuration")
+    check_files(new)
+    for key in ("fileencryption=", "keydirectory=", "metadata_encryption="):
+
+        def option(buf):
+            return [x for x in buf.decode().replace(",", " ").split() if x.startswith(key)]
+
+        require(
+            option(new[FSTAB]) == option(old[FSTAB]) and len(option(new[FSTAB])) == 1,
+            "encryption option changed: " + key,
+        )
     require(len(before) == 3918, "unexpected file count")
     for name in before:
         require(before[name][0] == after[name][0], "metadata changed: " + name)

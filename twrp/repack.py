@@ -103,15 +103,6 @@ def build(base, dist, avbtool, dest):
     }
     files = overlay(original[INIT])
     require(set(original) == set(files), "incomplete source")
-    for key in ("fileencryption=", "keydirectory=", "metadata_encryption="):
-
-        def option(buf):
-            return [x for x in buf.decode().replace(",", " ").split() if x.startswith(key)]
-
-        require(
-            option(files[FSTAB]) == option(original[FSTAB]) and len(option(files[FSTAB])) == 1,
-            "encryption option changed: " + key,
-        )
     patched = replace(raw, files)
     del raw
     buf = compress(patched)
