@@ -1,0 +1,13 @@
+--- a/drivers/cpufreq/cpufreq.c
++++ b/drivers/cpufreq/cpufreq.c
+@@ -2965,7 +2965,9 @@
+ 	cpufreq_global_kobject = kobject_create_and_add("cpufreq", &cpu_subsys.dev_root->kobj);
+ 	BUG_ON(!cpufreq_global_kobject);
+ 
+-	if (!strlen(default_governor))
++	/* Flyme starts WALT only after Android finishes booting. */
++	if (!*default_governor ||
++	    cpufreq_parse_policy(default_governor) == CPUFREQ_POLICY_POWERSAVE)
+ 		strncpy(default_governor, gov->name, CPUFREQ_NAME_LEN);
+ 
+ 	return 0;
