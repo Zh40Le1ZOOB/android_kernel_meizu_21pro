@@ -1,0 +1,71 @@
+--- a/drivers/misc/sram.c
++++ b/drivers/misc/sram.c
+@@ -375,12 +375,40 @@
+ 	{}
+ };
+ 
++/*
++ * Some Pineapple firmware describes the SCMI SRAM with two address
++ * and size cells on a one-cell bus. Trust the translated child only
++ * when the complete window agrees with the parent's wide tuple.
++ */
++static bool sram_scmi_window(struct device_node *np, struct resource *window)
++{
++	struct device_node *child;
++	u64 reg[2];
++	bool match;
++
++	if (!of_device_is_compatible(np, "mmio-sram") ||
++	    of_n_addr_cells(np) != 1 || of_n_size_cells(np) != 1 ||
++	    of_get_available_child_count(np) != 1 ||
++	    of_property_count_u64_elems(np, "reg") != 2 ||
++	    of_property_read_u64_array(np, "reg", reg, 2) ||
++	    !reg[0] || !reg[1] || upper_32_bits(reg[0]) || upper_32_bits(reg[1]))
++		return false;
++
++	child = of_get_next_available_child(np, NULL);
++	match = child && of_device_is_compatible(child, "arm,scmi-shmem") &&
++		!of_address_to_resource(child, 0, window) &&
++		window->start == reg[0] && resource_size(window) == reg[1];
++	of_node_put(child);
++
++	return match;
++}
++
+ static int sram_probe(struct platform_device *pdev)
+ {
+ 	const struct sram_config *config;
+ 	struct sram_dev *sram;
++	struct resource *res, window;
+ 	int ret;
+-	struct resource *res;
+ 
+ 	config = of_device_get_match_data(&pdev->dev);
+ 
+@@ -392,8 +420,15 @@
+ 	sram->no_memory_wc = of_property_read_bool(pdev->dev.of_node, "no-memory-wc");
+ 	sram->config = config;
+ 
++	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++	if (!config && res && !res->start &&
++	    sram_scmi_window(pdev->dev.of_node, &window)) {
++		res = &window;
++		/* Match the SCMI transport's device mapping. */
++		sram->no_memory_wc = true;
++	}
++
+ 	if (!config || !config->map_only_reserved) {
+-		res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+ 		if (sram->no_memory_wc)
+ 			sram->virt_base = devm_ioremap_resource(&pdev->dev, res);
+ 		else
+@@ -415,8 +450,7 @@
+ 	else
+ 		clk_prepare_enable(sram->clk);
+ 
+-	ret = sram_reserve_regions(sram,
+-			platform_get_resource(pdev, IORESOURCE_MEM, 0));
++	ret = sram_reserve_regions(sram, res);
+ 	if (ret)
+ 		goto err_disable_clk;
+ 
