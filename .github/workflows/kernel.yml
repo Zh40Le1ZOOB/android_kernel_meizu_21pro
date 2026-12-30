@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
 permissions:
+  actions: read
   contents: read
 jobs:
   build:
@@ -68,3 +69,7 @@ jobs:
           path: |
             reports/
           if-no-files-found: ignore
+
+  recovery:
+    needs: build
+    uses: ./.github/workflows/twrp.yml
