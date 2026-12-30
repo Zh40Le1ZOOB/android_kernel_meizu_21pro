@@ -1,6 +1,19 @@
 --- a/drivers/of/property.c
 +++ b/drivers/of/property.c
-@@ -1249,6 +1249,7 @@
+@@ -1199,6 +1199,12 @@
+ 	struct of_phandle_args sup_args;
+ 
+ 	if (strcmp_suffix(prop_name, suffix))
++		return NULL;
++
++	/* Qualcomm encodes a pin number and a SoundWire flag as scalars. */
++	if ((!strcmp(prop_name, "qcom,pcie-clkreq-gpio") ||
++	     !strcmp(prop_name, "qcom,is-used-swr-gpio")) &&
++	    of_property_count_u32_elems(np, prop_name) == 1)
+ 		return NULL;
+ 
+ 	if (of_parse_phandle_with_args(np, prop_name, cells_name, index,
+@@ -1249,6 +1255,7 @@
  DEFINE_SIMPLE_PROP(interconnects, "interconnects", "#interconnect-cells")
  DEFINE_SIMPLE_PROP(iommus, "iommus", "#iommu-cells")
  DEFINE_SIMPLE_PROP(mboxes, "mboxes", "#mbox-cells")
@@ -8,7 +21,7 @@
  DEFINE_SIMPLE_PROP(io_channels, "io-channels", "#io-channel-cells")
  DEFINE_SIMPLE_PROP(interrupt_parent, "interrupt-parent", NULL)
  DEFINE_SIMPLE_PROP(dmas, "dmas", "#dma-cells")
-@@ -1272,6 +1273,7 @@
+@@ -1272,6 +1279,7 @@
  DEFINE_SIMPLE_PROP(leds, "leds", NULL)
  DEFINE_SIMPLE_PROP(backlight, "backlight", NULL)
  DEFINE_SIMPLE_PROP(panel, "panel", NULL)
@@ -16,7 +29,7 @@
  DEFINE_SIMPLE_PROP(post_init_providers, "post-init-providers", NULL)
  DEFINE_SUFFIX_PROP(regulators, "-supply", NULL)
  DEFINE_SUFFIX_PROP(gpio, "-gpio", "#gpio-cells")
-@@ -1349,6 +1351,7 @@
+@@ -1349,6 +1357,7 @@
  	{ .parse_prop = parse_iommus, .optional = true, },
  	{ .parse_prop = parse_iommu_maps, .optional = true, },
  	{ .parse_prop = parse_mboxes, },
@@ -24,7 +37,7 @@
  	{ .parse_prop = parse_io_channels, },
  	{ .parse_prop = parse_interrupt_parent, },
  	{ .parse_prop = parse_dmas, .optional = true, },
-@@ -1368,6 +1371,8 @@
+@@ -1368,6 +1377,8 @@
  	{ .parse_prop = parse_pinctrl7, },
  	{ .parse_prop = parse_pinctrl8, },
  	{ .parse_prop = parse_remote_endpoint, .node_not_dev = true, },
