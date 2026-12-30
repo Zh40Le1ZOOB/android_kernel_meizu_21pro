@@ -16,8 +16,7 @@ prepare_m2481() (
     done
 
     # Each row pins a source, revision, SHA-256 and optional git-apply flags.
-    local repo rev digest file
-    local flags
+    local repo rev digest file flags
     local -a opts
     while read -r repo rev digest flags; do
         [[ -n "$repo" ]] || continue
